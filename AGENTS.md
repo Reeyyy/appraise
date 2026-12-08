@@ -11,6 +11,7 @@ Appraise scores a codebase from 0 to 100 on six dimensions. The design, includin
 ## Layout
 
 - `src/appraise/`: the package. `cli.py` is the `appraise` command.
+- `src/appraise/rubric.toml`: what is scored and how much it counts. `rubric.py` loads and validates it. Changing a weight, band or cap means bumping its `version`.
 - `tests/`: pytest tests.
 - `scripts/check.py`: runs every check.
 - `docs/design.md`: the design.

@@ -1,0 +1,305 @@
+# The Appraise rubric: what is scored, how much each part counts, and how
+# scores are banded. See docs/design.md for the reasoning.
+#
+# Weights are provisional until calibrated against real repositories.
+# Changing any weight, band or cap changes scores: bump the version.
+
+version = 1
+
+# Colour bands, by the lowest score each one covers.
+
+[[bands]]
+name = "green"
+min = 80
+
+[[bands]]
+name = "yellow"
+min = 60
+
+[[bands]]
+name = "amber"
+min = 40
+
+[[bands]]
+name = "red"
+min = 0
+
+# Dimensions and their criteria. Criterion weights within a dimension add up to 100.
+
+[[dimensions]]
+id = "security"
+name = "Security"
+question = "Can it be attacked?"
+
+[[dimensions.criteria]]
+id = "secrets"
+name = "Secrets in code or history"
+weight = 20
+
+[[dimensions.criteria]]
+id = "vulnerable_dependencies"
+name = "Known-vulnerable dependencies"
+weight = 20
+
+[[dimensions.criteria]]
+id = "static_analysis"
+name = "Static analysis findings"
+weight = 15
+
+[[dimensions.criteria]]
+id = "access_control"
+name = "Authentication and access control"
+weight = 15
+
+[[dimensions.criteria]]
+id = "injection"
+name = "Injection"
+weight = 10
+
+[[dimensions.criteria]]
+id = "configuration"
+name = "Unsafe configuration"
+weight = 10
+
+[[dimensions.criteria]]
+id = "supply_chain"
+name = "Supply chain: pinned CI actions, lockfiles"
+weight = 10
+
+[[dimensions]]
+id = "maintainability"
+name = "Maintainability"
+question = "Can it keep being worked on?"
+
+[[dimensions.criteria]]
+id = "complexity"
+name = "Complexity"
+weight = 20
+
+[[dimensions.criteria]]
+id = "size"
+name = "Function and file size"
+weight = 15
+
+[[dimensions.criteria]]
+id = "duplication"
+name = "Duplication"
+weight = 15
+
+[[dimensions.criteria]]
+id = "dead_code"
+name = "Dead code"
+weight = 10
+
+[[dimensions.criteria]]
+id = "coupling"
+name = "Coupling and dependency cycles"
+weight = 20
+
+[[dimensions.criteria]]
+id = "hotspots"
+name = "Change hotspots: frequently changed and complex"
+weight = 20
+
+[[dimensions]]
+id = "reliability"
+name = "Reliability"
+question = "Will it break?"
+
+[[dimensions.criteria]]
+id = "test_coverage"
+name = "Test presence and coverage"
+weight = 30
+
+[[dimensions.criteria]]
+id = "test_quality"
+name = "Test quality: real assertions, not mocking everything"
+weight = 30
+
+[[dimensions.criteria]]
+id = "error_handling"
+name = "Error handling"
+weight = 25
+
+[[dimensions.criteria]]
+id = "automated_testing"
+name = "Tests run automatically"
+weight = 15
+
+[[dimensions]]
+id = "fit_for_purpose"
+name = "Fit for purpose"
+question = "Does it do what it says?"
+
+[[dimensions.criteria]]
+id = "features_present"
+name = "Claimed features found in code"
+weight = 50
+
+[[dimensions.criteria]]
+id = "features_tested"
+name = "Claimed features covered by tests"
+weight = 30
+
+[[dimensions.criteria]]
+id = "setup_documented"
+name = "Documented setup that works"
+weight = 20
+
+[[dimensions]]
+id = "modernity"
+name = "Modernity"
+question = "How dated is it?"
+
+[[dimensions.criteria]]
+id = "runtime_support"
+name = "Runtime and framework support status"
+weight = 40
+
+[[dimensions.criteria]]
+id = "dependency_freshness"
+name = "Dependency age"
+weight = 35
+
+[[dimensions.criteria]]
+id = "deprecated_apis"
+name = "Deprecated APIs and patterns"
+weight = 25
+
+[[dimensions]]
+id = "ai_readiness"
+name = "AI readiness"
+question = "How well can agents work in it?"
+
+[[dimensions.criteria]]
+id = "type_coverage"
+name = "Type coverage"
+weight = 25
+
+[[dimensions.criteria]]
+id = "documentation"
+name = "Documentation and agent instruction files"
+weight = 25
+
+[[dimensions.criteria]]
+id = "conventions"
+name = "Convention consistency"
+weight = 20
+
+[[dimensions.criteria]]
+id = "context_size"
+name = "File sizes that fit in context"
+weight = 15
+
+[[dimensions.criteria]]
+id = "test_speed"
+name = "Test speed"
+weight = 15
+
+# Repo profiles. Dimension weights add up to 100. Criteria marked not applicable
+# are skipped, and their weight is shared among the rest of their dimension.
+# "general" is used when no other profile fits.
+
+[[profiles]]
+id = "general"
+name = "General"
+not_applicable = []
+
+[profiles.weights]
+security = 20
+maintainability = 20
+reliability = 15
+fit_for_purpose = 15
+modernity = 15
+ai_readiness = 15
+
+[[profiles]]
+id = "library"
+name = "Library"
+not_applicable = ["security.access_control"]
+
+[profiles.weights]
+security = 15
+maintainability = 25
+reliability = 20
+fit_for_purpose = 15
+modernity = 10
+ai_readiness = 15
+
+[[profiles]]
+id = "web_service"
+name = "Web service"
+not_applicable = []
+
+[profiles.weights]
+security = 20
+maintainability = 20
+reliability = 15
+fit_for_purpose = 15
+modernity = 15
+ai_readiness = 15
+
+[[profiles]]
+id = "web_app"
+name = "Web app"
+not_applicable = []
+
+[profiles.weights]
+security = 20
+maintainability = 20
+reliability = 15
+fit_for_purpose = 15
+modernity = 15
+ai_readiness = 15
+
+[[profiles]]
+id = "cli"
+name = "Command-line tool"
+not_applicable = ["security.access_control"]
+
+[profiles.weights]
+security = 15
+maintainability = 20
+reliability = 20
+fit_for_purpose = 15
+modernity = 15
+ai_readiness = 15
+
+[[profiles]]
+id = "infrastructure"
+name = "Infrastructure"
+not_applicable = ["security.injection", "ai_readiness.type_coverage"]
+
+[profiles.weights]
+security = 30
+maintainability = 15
+reliability = 15
+fit_for_purpose = 15
+modernity = 15
+ai_readiness = 10
+
+# Critical caps: a finding that limits a dimension's score, whatever else is true.
+
+[[caps]]
+id = "live_secret"
+description = "Live secret committed"
+dimension = "security"
+max = 30
+
+[[caps]]
+id = "critical_vulnerability"
+description = "Dependency with a known critical, exploitable vulnerability"
+dimension = "security"
+max = 40
+
+[[caps]]
+id = "no_tests"
+description = "No tests at all"
+dimension = "reliability"
+max = 30
+
+[[caps]]
+id = "runtime_end_of_life"
+description = "Runtime past end of life"
+dimension = "modernity"
+max = 50

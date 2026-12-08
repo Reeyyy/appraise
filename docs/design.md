@@ -81,8 +81,13 @@ Not every criterion applies to every repo: a library has no login system, and a 
 | Web app | A frontend or full-stack application |
 | Command-line tool | Something run from a terminal |
 | Infrastructure | Terraform, Kubernetes, deployment configuration |
+| General | Anything that fits none of the above; uses the default weights |
 
 Each profile sets its own weights and marks criteria that do not apply. A criterion that does not apply is skipped, and its weight is shared among the rest of its dimension, so a repo is never marked down for something it should not have.
+
+### The rubric file
+
+Dimensions, criteria and their weights, profiles, colour bands and critical caps all live in one versioned file, [`src/appraise/rubric.toml`](../src/appraise/rubric.toml). Loading it checks every rule (weights add up to 100, bands cover 0 to 100, every reference exists), so a mistake fails with a message naming the exact field rather than producing wrong scores. Any change to a weight, band or cap must bump the version.
 
 ### Critical caps
 
