@@ -24,7 +24,17 @@ Code is now written faster than people can read it. Reviewers skim, ask an AI fo
 
 ### Scan
 
-Six bars, an overall score, a one-line verdict, and a teaser for quick wins. The HTML report adds a hexagon radar chart with one axis per dimension.
+A one-line summary of what the repo is, then six bars, an overall score, a one-line verdict, and a teaser for quick wins. The HTML report adds a hexagon radar chart with one axis per dimension.
+
+The summary line gives the detected profile, main language and framework, size, age, contributor count and recent activity:
+
+```
+Python · FastAPI web service · 42k lines · 3 yrs · 4 contributors · active this week
+```
+
+### Multiple repos
+
+`appraise <path> <path> ...` scans several repos and shows one row of scores per repo. A combined score across repos comes later, once single-repo accuracy is proven.
 
 ### Colour bands
 
@@ -45,16 +55,34 @@ Six bars, an overall score, a one-line verdict, and a teaser for quick wins. The
 
 ## Dimensions
 
-Starting weights are below. They will be calibrated against real repos before the first release.
+Default weights are below; repo profiles adjust them. All weights will be calibrated against real repos before the first release.
 
 | Dimension | Weight | Question | Criteria |
 |---|---|---|---|
-| Security | 25 | Can it be attacked? | Secrets in code or history, known-vulnerable dependencies, static analysis findings, auth and access control, injection, unsafe configuration, supply chain (pinned CI actions, lockfiles) |
+| Security | 20 | Can it be attacked? | Secrets in code or history, known-vulnerable dependencies, static analysis findings, auth and access control, injection, unsafe configuration, supply chain (pinned CI actions, lockfiles) |
 | Maintainability | 20 | Can it keep being worked on? | Complexity, function and file size, duplication, dead code, coupling and dependency cycles, change hotspots (frequently changed and complex) |
-| Reliability | 20 | Will it break? | Test presence and coverage, test quality (real assertions, not mocking everything), error handling, CI running tests |
+| Reliability | 15 | Will it break? | Test presence and coverage, test quality (real assertions, not mocking everything), error handling, CI running tests |
 | Fit for purpose | 15 | Does it do what it says? | Claimed features found in code, claimed features covered by tests, documented setup that works |
-| Modernity | 10 | How dated is it? | Runtime and framework end-of-life status, dependency age, deprecated APIs and patterns |
-| AI readiness | 10 | How well can agents work in it? | Type coverage, agent instruction files, convention consistency, file sizes that fit in context, test speed, language and framework popularity with models |
+| Modernity | 15 | How dated is it? | Runtime and framework end-of-life status, dependency age, deprecated APIs and patterns |
+| AI readiness | 15 | How well can agents work in it? | Type coverage, documentation and agent instruction files, convention consistency, file sizes that fit in context, test speed |
+
+**No README.** Fit for purpose normally checks the claims in the README and docs. When there are none, the purpose is inferred from the code, the output says so, and confidence drops. The missing docs cost points in AI readiness, not here.
+
+**Language support.** Models work better in widely used languages. This is shown as an information line, for example `Rust: good model support`, and is not scored, so good code in a less common language is not penalised.
+
+### Repo profiles
+
+Not every criterion applies to every repo: a library has no login system, and a script has no deployment. Appraise detects the repo's profile from its manifests and entry points, shows it in the summary line, and accepts `--profile` to override it.
+
+| Profile | Example |
+|---|---|
+| Library | A package other code imports |
+| Web service | An API or backend |
+| Web app | A frontend or full-stack application |
+| Command-line tool | Something run from a terminal |
+| Infrastructure | Terraform, Kubernetes, deployment configuration |
+
+Each profile sets its own weights and marks criteria that do not apply. A criterion that does not apply is skipped, and its weight is shared among the rest of its dimension, so a repo is never marked down for something it should not have.
 
 ### Critical caps
 
@@ -76,7 +104,7 @@ The overall score is the weighted mean of the six dimensions. The verdict reads 
 | 80 and above | Healthy |
 | 60 to 79 | Keep building, watch *weakest* |
 | 40 to 59 | Fix *weakest* before building more |
-| Below 40 | Consider a rewrite |
+| Below 40 | Major work needed |
 
 ### Confidence
 
@@ -142,12 +170,13 @@ Appraise is MIT. Ideas may come from anywhere; code may only be copied from MIT 
 - [aislop](https://github.com/scanaislop/aislop): deterministic 0 to 100 score for AI-generated code patterns, multi-agent integration.
 - [desloppify](https://github.com/peteromallet/desloppify): mechanical checks plus LLM review, with a fix queue.
 - [OpenSSF Scorecard](https://github.com/ossf/scorecard): supply-chain security checks.
+- [Quodeq](https://pypi.org/project/quodeq/): AI-driven scores on six ISO 25010 quality dimensions, using a coding agent as its engine. Review before building the judging step.
 
 None of these score fit for purpose, modernity or AI readiness, or combine security, maintainability and reliability into one view. That is the gap Appraise fills.
 
 ## Open questions
 
-- Final weights, after calibration on real repos.
+- Final weights for each profile, after calibration on real repos.
 - How to estimate fix effort for quick wins: fixed per rule, or judged.
-- Multi-repo rollup: weight by size, by criticality, or let the user choose.
+- Combined score across repos: weight by size, by criticality, or let the user choose.
 - Whether to include git-history secrets by default (slow on large repos).

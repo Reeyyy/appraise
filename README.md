@@ -3,7 +3,8 @@
 Score any codebase from 0 to 100 on six dimensions, so you know where it stands without reading every line.
 
 ```
-my-repo  ·  overall 64  AMBER  ·  keep building, fix security first
+my-repo  ·  Python · FastAPI web service · 42k lines · 3 yrs · 4 contributors · active this week
+overall 65  YELLOW  ·  Keep building, watch Security
 
 Security          41  ██████░░░░░░░░░  RED     2 critical
 Maintainability   72  ███████████░░░░  YELLOW
