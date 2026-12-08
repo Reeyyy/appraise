@@ -6,11 +6,38 @@ Guidance for AI coding agents working in this repository. Humans should start wi
 
 Appraise scores a codebase from 0 to 100 on six dimensions. The design, including the rubric, the architecture and the reasoning behind both, is in [docs/design.md](docs/design.md). Read it before changing behaviour.
 
-**Status:** design phase. No code exists yet. Work is tracked in GitHub Issues under the [v0.1 milestone](https://github.com/Reeyyy/appraise/milestone/1); start with the project setup issue (#1).
+**Status:** early development. The CLI exists but does not score anything yet. Work is tracked in GitHub Issues under the [v0.1 milestone](https://github.com/Reeyyy/appraise/milestone/1).
+
+## Layout
+
+- `src/appraise/`: the package. `cli.py` is the `appraise` command.
+- `tests/`: pytest tests.
+- `scripts/check.py`: runs every check.
+- `docs/design.md`: the design.
+
+The package is published as `repoappraise` (the bare name is taken on PyPI); the import name and command are `appraise`.
 
 ## Commands
 
-None yet. Issue #1 sets up the toolchain (uv, ruff, mypy, pytest) and must replace this section with the real commands.
+Requires [uv](https://docs.astral.sh/uv/). Run from the repository root.
+
+```sh
+uv sync                    # install dependencies into .venv
+uv run appraise --help     # run the CLI
+uv run scripts/check.py    # every check; must pass before a pull request
+```
+
+`scripts/check.py` runs, in order, stopping at the first failure:
+
+```sh
+uv run ruff check                                   # lint
+uv run ruff format --check                          # formatting
+uv run mypy                                         # type check, strict
+uv run pytest --cov                                 # tests; 100% branch coverage required
+uv run --isolated --python 3.12 pytest --quiet      # tests on the oldest supported Python
+```
+
+Run `uv run ruff format` to fix formatting. There is no CI: checks are run by hand, on purpose, for now.
 
 ## Principles
 

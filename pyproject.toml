@@ -1,0 +1,89 @@
+[project]
+name = "repoappraise"
+version = "0.1.0.dev0"
+description = "Score any codebase from 0 to 100 on six dimensions."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Conner Reynolds" }]
+requires-python = ">=3.12"
+dependencies = []
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Quality Assurance",
+    "Typing :: Typed",
+]
+
+[project.scripts]
+appraise = "appraise.cli:main"
+
+[project.urls]
+Repository = "https://github.com/Reeyyy/appraise"
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "appraise"
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # import sorting
+    "N",    # naming
+    "UP",   # modern syntax for the supported Python versions
+    "B",    # likely bugs
+    "S",    # security
+    "SIM",  # simplifications
+    "C4",   # comprehensions
+    "RET",  # return statements
+    "ARG",  # unused arguments
+    "PTH",  # pathlib over os.path
+    "PT",   # pytest style
+    "PL",   # pylint
+    "RUF",  # ruff-specific
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+    "S101",     # assert is how pytest checks
+    "PLR2004",  # literal values are clearer in tests
+]
+
+[tool.mypy]
+strict = true
+warn_unreachable = true
+files = ["src", "tests", "scripts"]
+
+[tool.pytest]
+minversion = "9.0"
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+xfail_strict = true
+
+[tool.coverage.run]
+branch = true
+source = ["appraise"]
+
+[tool.coverage.report]
+fail_under = 100
+show_missing = true
+skip_covered = true

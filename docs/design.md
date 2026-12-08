@@ -144,7 +144,7 @@ Precision matters more than coverage. Before any release:
 - **Planted-problem fixtures.** Small repos with known, deliberate issues. Appraise must find them and score them where expected.
 - **Stability check.** Scoring the same commit five times must vary by 3 points or less on every dimension.
 - **Reference repos.** Well-known open source projects, checked by hand for sensible results.
-- **Self-scan.** Appraise scores itself in CI and fails its own build below 85 on any dimension.
+- **Self-scan.** Appraise scores itself as part of `scripts/check.py`, which fails below 85 on any dimension.
 
 ## Packaging
 
