@@ -15,7 +15,7 @@ AI readiness      77  ████████████░░░  YELLOW
 Quick wins: 3 fixes take Security 41 → 63  (run: appraise quick-wins)
 ```
 
-> **Status:** design phase. Nothing runs yet. See [DESIGN.md](DESIGN.md) for how it will work and [ROADMAP.md](ROADMAP.md) for progress.
+> **Status:** design phase. Nothing runs yet. See [docs/design.md](docs/design.md) for how it will work and the [v0.1 milestone](https://github.com/Reeyyy/appraise/milestone/1) for progress.
 
 ## Why
 

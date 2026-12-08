@@ -126,7 +126,7 @@ Precision matters more than coverage. Before any release:
 
 ## Licensing
 
-Appraise is MIT. Ideas may come from anywhere; code may only be copied from MIT or Apache-2.0 sources, with attribution recorded in [NOTICE](NOTICE).
+Appraise is MIT. Ideas may come from anywhere; code may only be copied from MIT or Apache-2.0 sources, with attribution recorded in [NOTICE](../NOTICE).
 
 | Project | Licence | Policy |
 |---|---|---|
