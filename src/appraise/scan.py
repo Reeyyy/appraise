@@ -129,7 +129,7 @@ def scan(
     changes = history.changes if history else {}
     context = Context(repo, rubric, profile, changes, date.today(), run_tests)
     measured, failed = _measure(context, set(applicable), progress)
-    asked = [r for r, _, _ in judge.questions(rubric, profile) if r not in measured]
+    asked = [r for r, _, _ in judge.questions(rubric, profile, measured)]
     judged, notes = judge.load_answers(repo, rubric, summary.commit, set(asked))
     answered = {assessment.criterion for assessment in judged}
     for criterion in asked:

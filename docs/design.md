@@ -32,6 +32,13 @@ The summary line gives the repository's name, main language, framework and profi
 shop · Python · FastAPI web service · 42k lines · 3 yrs old · 4 contributors · active this week
 ```
 
+While a person watches at a terminal, a progress line per dimension comes first, as pytest shows each test file: a mark per criterion as it's settled, `.` when it was assessed and `s` when it was skipped, and how far through the whole scan it is at the right edge. Checks run side by side, so a mark waits for every criterion before it in rubric order, and a slow check holds its line. Piped output and `--json` show no progress.
+
+```
+Security ......                                                  [ 24%]
+Maintainability ......                                           [ 45%]
+```
+
 ### Multiple repos
 
 `appraise <path> <path> ...` scans several repos and shows one row of scores per repo. `appraise all` does the same for every repo in a folder and its subfolders, up to three levels down. A combined score across repos comes later, once single-repo accuracy is proven.
@@ -123,7 +130,7 @@ Every finding has a severity: critical, high, medium or low. Severity says how b
 
 A criterion with nothing to look at, or one the agent has not judged yet, is not assessed. Its weight is shared among the rest of its dimension, as for a criterion that does not apply, but unlike that case it lowers coverage: the share of weight that was assessed. Coverage below 100% is shown next to the score, so a high score from little evidence never looks like a high score from a full scan.
 
-When a check could have assessed a criterion but couldn't, the criterion carries the reason, and the fix when there is one: gitleaks or osv-scanner not installed or failing, endoflife.date unreachable or not listing the runtime, or a question no agent has answered yet. The JSON report gives it as `criteria[].reason`, `appraise details` shows it beside the criterion, and the scan lists each distinct reason once. The report's `notes` are kept for limits on the scan as a whole, such as git being unable to read the repository.
+When a check could have assessed a criterion but couldn't, the criterion carries the reason, and the fix when there is one: a scanner that couldn't be downloaded or failed, endoflife.date or deps.dev unreachable, a test suite whose dependencies aren't installed, or a question no agent has answered yet. The JSON report gives it as `criteria[].reason`, `appraise details` shows it beside the criterion, and the scan lists each distinct reason once. The report's `notes` are kept for limits on the scan as a whole, such as git being unable to read the repository.
 
 ## Architecture
 
@@ -131,10 +138,30 @@ When a check could have assessed a criterion but couldn't, the criterion carries
 measure  →  judge  →  score  →  report
 ```
 
-1. **Measure** (deterministic). [lizard](https://github.com/terryyin/lizard) measures function length and complexity in more than 30 languages; duplication is found by hashing runs of lines. Read git history for churn and contributors. Call established tools for the rest: [gitleaks](https://github.com/gitleaks/gitleaks) for secrets, [osv-scanner](https://github.com/google/osv-scanner) for vulnerable dependencies, and [endoflife.date](https://endoflife.date) for runtime support status.
-2. **Judge** (AI, bounded). Only for what measurement cannot see: whether claimed features exist, whether auth is enforced, whether conventions are consistent. Each judgement is a fixed question with a fixed answer shape, and every answer must cite file and line. Citations are checked against the repo; an answer whose citation does not exist is discarded.
+1. **Measure** (deterministic). [lizard](https://github.com/terryyin/lizard) measures function length and complexity in more than 30 languages; duplication is found by hashing runs of lines. Read git history for churn and contributors. Call established tools for the rest: [gitleaks](https://github.com/gitleaks/gitleaks) for secrets, [osv-scanner](https://github.com/google/osv-scanner) for vulnerable dependencies, [opengrep](https://github.com/opengrep/opengrep) for unsafe code, injection and unsafe settings, [endoflife.date](https://endoflife.date) for runtime support and [deps.dev](https://deps.dev) for dependency age. Python is read with its own parser, and JavaScript, TypeScript and Go with patterns, for import cycles, unused code, swallowed errors, tests without assertions and type hints. Each check declares the criteria it assesses, and they all run side by side.
+2. **Judge** (AI, bounded). Only for what measurement cannot see: whether claimed features exist, whether auth is enforced, whether the code relies on deprecated APIs. A criterion a check measured is never asked. Each judgement is a fixed question with a fixed answer shape, and every answer must cite file and line. Citations are checked against the repo; an answer whose citation does not exist is discarded.
 3. **Score** (deterministic). Plain functions turn measurements and judgements into scores, using a versioned rubric file. No I/O, fully unit tested.
 4. **Report.** The JSON report (versioned schema) is the one contract: it carries the scores, every finding, why each unassessed criterion was not assessed, the repository's description and the best quick wins with the overall score once they are fixed. The terminal display for people is rendered from it, never from internal objects, and `--json` prints it for agents and scripts, so both see the same facts. Everything stays in the terminal: there is no HTML page or other file output.
+
+### Measured precisely, or not at all
+
+A measured criterion replaces the agent's judgement, so it has to be at least as trustworthy. Each check counts only what it can tell for certain and leaves the rest to the agent:
+
+- **opengrep** counts rules that report a likely vulnerability with medium or high confidence, plus disabled certificate checks and unsafe deserialisation. Rules that only point at code worth auditing are left out, and a line several rules flag for the same weakness counts once.
+- **Dead code** is a top-level function or class whose name appears nowhere else in the repository, in code, config or docs. A library's public names are its interface, so only its private ones count.
+- **Import cycles** count only imports that run when a module loads; an import inside a function or under `TYPE_CHECKING` is how cycles are broken.
+- **Swallowed errors** are handlers that catch everything and do nothing. A comment in the handler, or catching one specific error, is a decision and isn't counted.
+- **Conventions** need each main language's linter or formatter configured and run by CI, a pre-commit hook or a script either one calls.
+
+Minified and bundled code, recognised by lines averaging over 200 characters, isn't written code and never counts.
+
+### Tools Appraise downloads
+
+gitleaks, osv-scanner, opengrep and opengrep's rules are pinned in [`tools.toml`](../src/appraise/tools.toml), one release each, with the SHA-256 digest of every download. On first use each is fetched into `~/.cache/appraise/tools/<name>-<version>`, checked against its digest before anything in it runs, and unpacked into a staging folder that is renamed into place only when complete. Zip paths that would escape the folder are refused. Moving a pin fetches the new release alongside the old one. When a download isn't possible, a copy on PATH is used; when there is none, the criterion is not assessed and says why.
+
+### Running the tests
+
+`--run-tests` runs each ecosystem's suite from its shallowest manifest with its usual command and times it. Up to a minute earns full marks for test speed, falling to none at ten minutes, when the suite is stopped. A failing suite costs half, as tests an agent can't run on their own are little help to it. Appraise installs nothing; a suite whose dependencies are missing says how to install them. Running tests runs the repository's code, so it never happens unasked.
 
 ### Who runs the AI
 
@@ -175,7 +202,8 @@ Appraise is MIT. Ideas may come from anywhere; code may only be copied from MIT 
 |---|---|---|
 | aislop, lizard, jscpd, gitleaks | MIT | Copy allowed, keep notice |
 | osv-scanner, OpenSSF Scorecard | Apache-2.0 | Copy allowed, keep notice |
-| semgrep | LGPL-2.1 | Call as an external tool only |
+| opengrep | LGPL-2.1 | Downloaded and run as an external tool only |
+| opengrep-rules | LGPL-2.1 with Commons Clause | Downloaded at runtime, never bundled or copied |
 | repowise | AGPL-3.0 | Ideas only, no code |
 | desloppify | Non-standard | Ideas only, no code |
 

@@ -157,7 +157,11 @@ def test_questions_prepare_the_answers_folder(
 ) -> None:
     assert main(["questions"]) == 0
 
-    assert "Appraise needs your judgement" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "Appraise needs your judgement" in out
+    assert "\nsecurity.access_control  (Access control)" in out
+    assert "maintainability.dead_code" not in out  # measured, so not asked
+    assert "security.injection  (" in out  # unmeasured here: opengrep is offline in tests
     assert (project / ".appraise" / ".gitignore").read_text(encoding="utf-8") == "*\n"
     assert not (project / judge.ANSWERS).exists()
 

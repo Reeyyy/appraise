@@ -13,7 +13,6 @@ from importlib.resources import files
 from pathlib import Path
 
 from appraise import judge, terminal
-from appraise.profile import detect
 from appraise.report import QUICK_WINS, build_report
 from appraise.rubric import Rubric, load_rubric
 from appraise.scan import Progress, open_repo, scan
@@ -215,14 +214,16 @@ def _quick_wins(args: argparse.Namespace, rubric: Rubric, style: terminal.Style)
 
 
 def _questions(args: argparse.Namespace, rubric: Rubric, _style: terminal.Style) -> int:
-    repo, history = open_repo(args.path)
+    repo, _ = open_repo(args.path)
     try:
         judge.prepare(repo)
     except ValueError as error:
         print(f"appraise: {error}", file=sys.stderr)
         return 2
-    profile = args.profile or detect(repo).profile
-    print(judge.render_questions(repo, rubric, profile, history.head if history else None))
+    evidence = scan(args.path, rubric, args.profile)  # only what isn't measured is asked
+    measured = {a.criterion for a in evidence.assessments if a.source == "measured"}
+    summary = evidence.summary
+    print(judge.render_questions(repo, rubric, summary.profile, summary.commit, measured))
     return 0
 
 
