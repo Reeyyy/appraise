@@ -82,7 +82,7 @@ def test_history_secrets_are_counted_once(
 
     assessment = scanners.check_secrets(repo, RUBRIC, GITLEAKS)
 
-    assert assessment.summary == "Secrets in current code: 1; only in history: 1"
+    assert assessment.summary == "Secrets in current code: 1; only in history: 1; likely samples: 0"
     gone = assessment.findings[1]
     assert (gone.file, gone.line, gone.penalty, gone.cap) == ("gone.py", 9, 25, None)
 
@@ -108,6 +108,59 @@ def test_vulnerabilities_cost_by_severity(
     assert (finding.penalty, finding.severity, finding.cap) == expected
     assert finding.file == "uv.lock"
     assert finding.message.startswith("requests 1.0 has a ")
+
+
+def test_secrets_in_tests_examples_or_docs_are_likely_samples(
+    make_repo: MakeRepo, tools_output: dict[str, tuple[int, str]], tmp_path: Path
+) -> None:
+    repo = make_repo({"tests/certs/server.key": "x\n", "web/app.spec.ts": "x\n"})
+    repo = Repo(repo.root, True, repo.files)
+    (tmp_path / ".git").mkdir()
+    found = [leak("tests/certs/server.key", 1), leak("web/app.spec.ts", entropy=4.0)]
+    tools_output["gitleaks dir"] = (0, json.dumps(found))
+    tools_output["gitleaks git"] = (0, json.dumps([leak("examples/old.py", entropy=3.0)]))
+
+    assessment = scanners.check_secrets(repo, RUBRIC, GITLEAKS)
+
+    assert assessment.summary == "Secrets in current code: 0; only in history: 0; likely samples: 3"
+    assert [(f.file, f.penalty, f.severity, f.cap) for f in assessment.findings] == [
+        ("tests/certs/server.key", 3, "low", None),
+        ("web/app.spec.ts", 3, "low", None),
+        ("examples/old.py", 3, "low", None),
+    ]
+    assert assessment.findings[0].message == (
+        "AWS access token in tests, examples or docs; make sure it's only a sample"
+    )
+
+
+def test_a_package_with_several_vulnerabilities_is_one_finding_at_its_worst(
+    make_repo: MakeRepo, tools_output: dict[str, tuple[int, str]]
+) -> None:
+    tools_output["osv-scanner scan"] = (1, osv(package("filelock", "5.0", "7.5", "2.0", "6.1")))
+
+    assessment = scanners.check_vulnerabilities(make_repo({}), RUBRIC, OSV_SCANNER)
+
+    assert assessment is not None
+    assert assessment.summary == "Vulnerable packages: 1; known vulnerabilities: 4"
+    (finding,) = assessment.findings
+    assert (finding.penalty, finding.severity) == (20, "high")
+    assert finding.message == (
+        "filelock 1.0 has 4 vulnerabilities, the worst high "
+        "(GHSA-0, GHSA-1, GHSA-2 and 1 more); upgrade it"
+    )
+
+
+def test_dependencies_of_examples_and_docs_are_not_the_repositorys(
+    make_repo: MakeRepo, tools_output: dict[str, tuple[int, str]]
+) -> None:
+    examples = osv(package("flask", "9.8"), source="examples/tutorial/requirements.txt")
+    tools_output["osv-scanner scan"] = (1, examples)
+
+    assessment = scanners.check_vulnerabilities(make_repo({}), RUBRIC, OSV_SCANNER)
+
+    assert assessment is not None
+    assert assessment.findings == ()
+    assert assessment.summary == "Vulnerable packages: 0; known vulnerabilities: 0"
 
 
 def test_no_packages_means_not_assessed(
@@ -153,7 +206,7 @@ def test_scanners_run_the_tools_appraise_downloaded(
     secrets = scanners.scan_secrets(make_repo({}), RUBRIC)
 
     assert isinstance(secrets, Assessment)
-    assert secrets.summary == "Secrets in current code: 0; only in history: 0"
+    assert secrets.summary == "Secrets in current code: 0; only in history: 0; likely samples: 0"
     assert scanners.scan_vulnerabilities(make_repo({}), RUBRIC) is None
 
 
@@ -181,7 +234,7 @@ def test_a_different_secret_of_the_same_kind_in_history_is_kept(
 
     assessment = scanners.check_secrets(repo, RUBRIC, GITLEAKS)
 
-    assert assessment.summary == "Secrets in current code: 1; only in history: 1"
+    assert assessment.summary == "Secrets in current code: 1; only in history: 1; likely samples: 0"
 
 
 def test_history_is_left_alone_in_a_subfolder(
@@ -193,7 +246,7 @@ def test_history_is_left_alone_in_a_subfolder(
 
     assessment = scanners.check_secrets(repo, RUBRIC, GITLEAKS)
 
-    assert assessment.summary == "Secrets in current code: 0; only in history: 0"
+    assert assessment.summary == "Secrets in current code: 0; only in history: 0; likely samples: 0"
 
 
 def test_unreadable_scanner_output_is_a_reason(

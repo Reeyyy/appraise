@@ -32,6 +32,7 @@ PENALTIES = frozenset(
         "unpinned_action",
         "secret_in_code",
         "secret_in_history",
+        "sample_secret",
         "runtime_end_of_life",
         "runtime_minimum_end_of_life",
         "runtime_end_of_life_soon",

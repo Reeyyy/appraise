@@ -5,6 +5,7 @@ count, plus two kinds whose low-confidence hints are nearly always real:
 disabled certificate checks and unsafe deserialisation. That keeps findings
 precise; anything subtler is left to the agent's judgement. Several rules often
 flag the same line for the same weakness, so each line and weakness counts once.
+Tests, examples and docs are skipped: their shortcuts don't ship.
 """
 
 import json
@@ -14,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from appraise import tools
-from appraise.inventory import Repo
+from appraise.inventory import Repo, is_aside
 from appraise.model import Assessment, Finding, NotAssessed, Severity
 from appraise.rubric import Rubric
 from appraise.scanners import ScannerError, run
@@ -104,14 +105,13 @@ def _opengrep(repo: Repo, opengrep: Path, configs: Sequence[Path]) -> list[dict[
 def _findings(
     repo: Repo, rubric: Rubric, results: list[dict[str, Any]]
 ) -> dict[str, list[Finding]]:
-    tests = {file.path for file in repo.code if file.is_test}
     by_criterion: dict[str, list[Finding]] = {criterion: [] for criterion in CRITERIA}
     seen = set()
     for result in results:
         path = Path(result["path"]).as_posix().removeprefix("./")
         metadata = result["extra"].get("metadata") or {}
         cwe = _cwe(metadata.get("cwe"))
-        if path not in repo.paths or path in tests or not _kept(metadata, cwe):
+        if path not in repo.paths or is_aside(path) or not _kept(metadata, cwe):
             continue
         line = result["start"]["line"]
         if (path, line, cwe) in seen:

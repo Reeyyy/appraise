@@ -149,7 +149,9 @@ measure  →  judge  →  score  →  report
 
 A measured criterion replaces the agent's judgement, so it has to be at least as trustworthy. Each check counts only what it can tell for certain and leaves the rest to the agent:
 
-- **opengrep** counts rules that report a likely vulnerability with medium or high confidence, plus disabled certificate checks and unsafe deserialisation. Rules that only point at code worth auditing are left out, and a line several rules flag for the same weakness counts once.
+- **opengrep** counts rules that report a likely vulnerability with medium or high confidence, plus disabled certificate checks and unsafe deserialisation. Rules that only point at code worth auditing are left out, and a line several rules flag for the same weakness counts once. Tests, examples and docs are skipped: their shortcuts don't ship.
+- **Secrets** found in tests, examples or docs are most likely samples, such as a test certificate's key, so each costs a little and triggers no cap. Anywhere else, a secret in current code caps Security.
+- **Vulnerable dependencies** count once per package, at its worst vulnerability, since one upgrade fixes them all. Manifests in tests, examples or docs belong to demos, not the repository.
 - **Dead code** is a top-level function or class whose name appears nowhere else in the repository, in code, config or docs. A library's public names are its interface, so only its private ones count.
 - **Import cycles** count only imports that run when a module loads; an import inside a function or under `TYPE_CHECKING` is how cycles are broken.
 - **Swallowed errors** are handlers that catch everything and do nothing. A comment in the handler, or catching one specific error, is a decision and isn't counted.
