@@ -16,7 +16,7 @@ from appraise import judge, terminal
 from appraise.profile import detect
 from appraise.report import QUICK_WINS, build_report
 from appraise.rubric import Rubric, load_rubric
-from appraise.scan import open_repo, scan
+from appraise.scan import Progress, open_repo, scan
 from appraise.scoring import score
 from appraise.terminal import Report
 
@@ -113,14 +113,29 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _scan(args: argparse.Namespace, rubric: Rubric, style: terminal.Style) -> int:
-    reports = [_report(path, rubric, args.profile) for path in args.paths]
     if args.json:
+        reports = [_report(path, rubric, args.profile) for path in args.paths]
         print(json.dumps(reports[0] if len(reports) == 1 else reports, indent=2))
-    elif len(reports) == 1:
-        print(terminal.overview(reports[0], _elapsed(args), style))
+    elif len(args.paths) == 1:
+        progress = _progress(rubric, style)
+        reports = [_report(args.paths[0], rubric, args.profile, progress=progress)]
+        print(terminal.overview(reports[0], _elapsed(args), style, opened=bool(progress)))
     else:
-        print(terminal.table(reports, _elapsed(args), style))
+        reports = _table(args, args.paths, rubric, style)
     return _below(args.fail_under, reports)
+
+
+def _table(
+    args: argparse.Namespace, paths: Sequence[Path], rubric: Rubric, style: terminal.Style
+) -> list[Report]:
+    """Score several repositories and print them side by side, with progress if it's wanted."""
+    progress = None
+    if _interactive():
+        names = [path.resolve().name for path in paths]
+        progress = terminal.TableProgress(names, rubric, style, _write)
+    reports = [_report(path, rubric, args.profile, progress=progress) for path in paths]
+    print(terminal.table(reports, _elapsed(args), style, opened=bool(progress)))
+    return reports
 
 
 def _below(floor: int | None, reports: Sequence[Report]) -> int:
@@ -145,8 +160,8 @@ def _all(args: argparse.Namespace, rubric: Rubric, style: terminal.Style) -> int
     if not repos:
         print(f"appraise: no git repositories in {args.path.resolve()}", file=sys.stderr)
         return 2
-    reports = [_report(repo, rubric, None) for repo in repos]
-    print(terminal.table(reports, _elapsed(args), style))
+    args.profile = None  # each repository is profiled on its own
+    _table(args, repos, rubric, style)
     return 0
 
 
@@ -177,14 +192,16 @@ def _details(args: argparse.Namespace, rubric: Rubric, style: terminal.Style) ->
         names = ", ".join(d.id.replace("_", "-") for d in matches or rubric.dimensions)
         print(f"appraise: choose one dimension: {names}", file=sys.stderr)
         return 2
-    report = _report(args.path, rubric, args.profile)
-    print(terminal.details(report, matches[0].id, _elapsed(args), style))
+    progress = _progress(rubric, style)
+    report = _report(args.path, rubric, args.profile, progress=progress)
+    print(terminal.details(report, matches[0].id, _elapsed(args), style, opened=bool(progress)))
     return 0
 
 
 def _quick_wins(args: argparse.Namespace, rubric: Rubric, style: terminal.Style) -> int:
-    report = _report(args.path, rubric, args.profile, wins=args.limit)
-    print(terminal.quick_wins(report, _elapsed(args), style))
+    progress = _progress(rubric, style)
+    report = _report(args.path, rubric, args.profile, wins=args.limit, progress=progress)
+    print(terminal.quick_wins(report, _elapsed(args), style, opened=bool(progress)))
     return 0
 
 
@@ -211,11 +228,31 @@ def _install_skill(_args: argparse.Namespace, _rubric: Rubric, _style: terminal.
     return 0
 
 
-def _report(path: Path, rubric: Rubric, profile: str | None, wins: int = QUICK_WINS) -> Report:
+def _report(
+    path: Path,
+    rubric: Rubric,
+    profile: str | None,
+    wins: int = QUICK_WINS,
+    progress: Progress | None = None,
+) -> Report:
     """Scan and score a repository, as the JSON report every output renders."""
-    evidence = scan(path, rubric, profile)
+    evidence = scan(path, rubric, profile, progress)
     scores = score(rubric, evidence.summary.profile, evidence.assessments, evidence.not_assessed)
     return build_report(evidence, scores, rubric, wins)
+
+
+def _progress(rubric: Rubric, style: terminal.Style) -> terminal.ScanProgress | None:
+    """Progress lines for one repository, shown only to a person at a terminal."""
+    return terminal.ScanProgress(rubric, style, _write) if _interactive() else None
+
+
+def _interactive() -> bool:
+    return sys.stdout.isatty()
+
+
+def _write(text: str) -> None:
+    sys.stdout.write(text)
+    sys.stdout.flush()
 
 
 def _elapsed(args: argparse.Namespace) -> float:

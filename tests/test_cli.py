@@ -2,6 +2,7 @@ import io
 import json
 import runpy
 import subprocess
+import sys
 from collections.abc import Iterator
 from importlib.metadata import version
 from pathlib import Path
@@ -19,7 +20,6 @@ COMPLEX = "def tangled(x):\n" + "".join(
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A small git repository, scanned without external scanners."""
-    monkeypatch.setattr("shutil.which", lambda _: None)
     monkeypatch.chdir(tmp_path)
     (tmp_path / "README.md").write_text("# Shop\n", encoding="utf-8")
     (tmp_path / "shop.py").write_text(COMPLEX, encoding="utf-8")
@@ -61,8 +61,9 @@ def test_no_arguments_scans_the_current_folder(
     assert lines[1].startswith(f"{project.name} · Python · ")
     assert any(line.startswith("Maintainability ....") for line in lines)
     assert "quick wins" in lines[lines.index("") + 8]
-    assert "Secrets in code or history not assessed: gitleaks is not installed. " in "\n".join(
-        lines
+    assert (
+        "Secrets in code or history not assessed: gitleaks couldn't be downloaded "
+        "(tests run offline). Connect to the internet, or install gitleaks" in "\n".join(lines)
     )
     assert lines[-1].strip("= ").startswith("overall ")
     assert len(lines[-1]) <= len(lines[0])
@@ -281,3 +282,50 @@ def test_an_ambiguous_dimension_names_the_candidates(
     assert main(["details", "m", str(project)]) == 2
 
     assert "choose one dimension: maintainability, modernity" in capsys.readouterr().err
+
+
+def at_a_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Send output to a person at a terminal, without colour so lines read plainly.
+
+    Call it in the test itself: only there is sys.stdout the stream capsys reads.
+    """
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setenv("NO_COLOR", "1")
+
+
+@pytest.mark.parametrize("command", [[], ["details", "security"], ["quick-wins"]])
+def test_at_a_terminal_progress_shows_while_scanning_then_the_report(
+    project: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    command: list[str],
+) -> None:
+    at_a_terminal(monkeypatch)
+
+    assert main(command) == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    assert [line for line in lines if "= appraise =" in line] == [lines[0]]
+    assert lines[1].startswith(f"{project.name} · Python · ")
+    rows = [line for line in lines if line.endswith("%]")]
+    assert [row.split()[0] for row in rows] == ["Security", "Maintainability", "Reliability",
+                                               "Fit", "Modernity", "AI"]  # fmt: skip
+    assert rows[-1].endswith("[100%]")
+    assert all(len(row) == len(lines[0]) for row in rows)
+    assert lines[lines.index(rows[-1]) + 1] == ""
+    assert sum(line.startswith(f"{project.name} · ") for line in lines) == 1
+
+
+def test_at_a_terminal_each_repository_in_a_table_gets_a_progress_line(
+    project: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    at_a_terminal(monkeypatch)
+
+    assert main([".", str(project)]) == 0
+
+    opening, first, second, header, *_ = capsys.readouterr().out.splitlines()
+    assert first.startswith(f"{project.name} ")
+    assert first.endswith("[ 50%]")
+    assert second.endswith("[100%]")
+    assert header.split()[0] == "repository"
+    assert len(opening) == len(first) == len(header)

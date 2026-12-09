@@ -44,11 +44,6 @@ def scan_files(root: Path, files: Mapping[str, str]) -> Scores:
     return score(RUBRIC, evidence.summary.profile, evidence.assessments)
 
 
-@pytest.fixture(autouse=True)
-def no_external_scanners(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("shutil.which", lambda _: None)
-
-
 def test_a_clean_repository_scores_full_marks_on_what_was_measured(tmp_path: Path) -> None:
     scores = scan_files(tmp_path, CLEAN)
 

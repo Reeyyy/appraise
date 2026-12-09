@@ -7,7 +7,7 @@ agents and scripts; ``seconds`` is how long scanning and scoring took.
 """
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from appraise.model import Summary
@@ -61,6 +61,94 @@ class Style:
         return f"\x1b[{code}m{text}\x1b[0m" if self.enabled and code else text
 
 
+class ScanProgress:
+    """Progress while one repository is scanned, laid out as pytest shows a run.
+
+    The opening rule and the repository come first. Then each dimension gets a
+    line, with a mark per criterion as it's settled: ``.`` when it was assessed,
+    ``s`` when it was skipped. A line ends with how much of the whole scan is done.
+    Checks run side by side, so marks appear in rubric order as soon as every
+    criterion before them is settled.
+    """
+
+    def __init__(self, rubric: Rubric, style: Style, write: Callable[[str], None]) -> None:
+        self._rubric, self._style, self._write = rubric, style, write
+        self._rows: list[tuple[str, list[str]]] = []
+        self._settled: dict[str, bool] = {}
+        self._row = self._column = self._shown = 0
+
+    def start(self, summary: Summary, criteria: Sequence[str]) -> None:
+        name = self._style.bold(_safe(summary.name))
+        self._write(
+            f"{self._style.rule('appraise')}\n{name} · {describe(summary, self._rubric)}\n\n"
+        )
+        for dimension in self._rubric.dimensions:
+            mine = [c for c in criteria if c.startswith(f"{dimension.id}.")]
+            if mine:
+                self._rows.append((dimension.name, mine))
+        self._total = sum(len(row) for _, row in self._rows)
+        if self._rows:
+            self._write(f"{self._rows[0][0]} ")
+
+    def done(self, criterion: str, assessed: bool) -> None:
+        self._settled[criterion] = assessed
+        while self._row < len(self._rows):
+            name, criteria = self._rows[self._row]
+            while self._column < len(criteria) and criteria[self._column] in self._settled:
+                self._write(_mark(self._settled[criteria[self._column]], self._style))
+                self._column += 1
+                self._shown += 1
+            if self._column < len(criteria):
+                return
+            self._write(_end(len(name) + 1 + len(criteria), self._shown, self._total, self._style))
+            self._row, self._column = self._row + 1, 0
+            if self._row < len(self._rows):
+                self._write(f"{self._rows[self._row][0]} ")
+
+
+class TableProgress:
+    """Progress while several repositories are scanned: a line each, as pytest shows files."""
+
+    def __init__(
+        self, names: Sequence[str], rubric: Rubric, style: Style, write: Callable[[str], None]
+    ) -> None:
+        width = max(style.width, _table_width(names, len(rubric.dimensions)))
+        self._names, self._style, self._write = names, Style(style.enabled, width), write
+        self._finished = 0
+        self._marks = 0
+        write(f"{self._style.rule('appraise')}\n")
+
+    def start(self, summary: Summary, criteria: Sequence[str]) -> None:
+        self._write(f"{_safe(summary.name)} ")
+        self._marks = len(summary.name) + 1
+        self._expected = len(criteria)
+        self._settled = 0
+
+    def done(self, criterion: str, assessed: bool) -> None:  # noqa: ARG002  # a mark per criterion
+        self._write(_mark(assessed, self._style))
+        self._marks += 1
+        self._settled += 1
+        if self._settled == self._expected:
+            self._finished += 1
+            self._write(_end(self._marks, self._finished, len(self._names), self._style))
+
+
+def _table_width(names: Sequence[str], dimensions: int) -> int:
+    """How wide the table of several repositories is: a column per dimension, 8 wide."""
+    name = max(len("repository"), *map(len, names))
+    return len("  ".join(["r" * name, "overall", *["d" * 8] * dimensions, "assessed"]))
+
+
+def _mark(assessed: bool, style: Style) -> str:
+    return style.band(".", "green") if assessed else style.band("s", "yellow")
+
+
+def _end(used: int, done: int, total: int, style: Style) -> str:
+    """The end of a progress line: how far along the whole scan is, at the right edge."""
+    percent = f"[{round(100 * done / total):>3}%]"
+    return f"{' ' * max(1, style.width - used - len(percent))}{percent}\n"
+
+
 def describe(summary: Summary, rubric: Rubric) -> str:
     """What the repository is: language, kind, size, age, people and activity.
 
@@ -81,10 +169,13 @@ def describe(summary: Summary, rubric: Rubric) -> str:
     return " · ".join(part for part in parts if part)
 
 
-def overview(report: Report, seconds: float, style: Style) -> str:
-    """The default report: what was scanned, a line per dimension, the top quick wins and notes."""
+def overview(report: Report, seconds: float, style: Style, *, opened: bool = False) -> str:
+    """The default report: what was scanned, a line per dimension, the top quick wins and notes.
+
+    ``opened`` means scan progress already showed the opening rule and the repository.
+    """
     overall, wins = report["overall"], report["quick_wins"]
-    lines = [*_header(report, style), *_rows(report["dimensions"], style)]
+    lines = [*_header(report, style, opened), *_rows(report["dimensions"], style)]
     if wins["fixes"]:
         weakest = overall["weakest"].replace("_", "-")
         lines += ["", style.rule("quick wins", "-"), *_win_rows(report, style)]
@@ -97,13 +188,15 @@ def overview(report: Report, seconds: float, style: Style) -> str:
     return "\n".join(lines)
 
 
-def details(report: Report, dimension_id: str, seconds: float, style: Style) -> str:
+def details(
+    report: Report, dimension_id: str, seconds: float, style: Style, *, opened: bool = False
+) -> str:
     """Every criterion of one dimension, with its findings.
 
     A criterion that was not assessed says why, and the fix shows under the first one it fixes.
     """
     dimension = next(d for d in report["dimensions"] if d["id"] == dimension_id)
-    lines = [*_header(report, style), style.bold(dimension["question"]), ""]
+    lines = [*_header(report, style, opened), style.bold(dimension["question"]), ""]
     fixes: set[str] = set()
     for criterion in dimension["criteria"]:
         score = style.band(style.bold(f"{_shown(criterion['score']):>3}"), criterion["band"])
@@ -127,9 +220,9 @@ def details(report: Report, dimension_id: str, seconds: float, style: Style) -> 
     return "\n".join(lines)
 
 
-def quick_wins(report: Report, seconds: float, style: Style) -> str:
+def quick_wins(report: Report, seconds: float, style: Style, *, opened: bool = False) -> str:
     """The report's quick wins, ranked by points for the effort, and the score with them all."""
-    lines = _header(report, style)
+    lines = _header(report, style, opened)
     if report["quick_wins"]["fixes"]:
         lines += _win_rows(report, style)
         total = _total(report)
@@ -139,9 +232,10 @@ def quick_wins(report: Report, seconds: float, style: Style) -> str:
     return "\n".join([*lines, style.rule(f"{total} in {seconds:.2f}s", band="green")])
 
 
-def table(reports: Sequence[Report], seconds: float, style: Style) -> str:
+def table(reports: Sequence[Report], seconds: float, style: Style, *, opened: bool = False) -> str:
     """Several repositories side by side, one row each."""
-    width = max(len("repository"), *(len(report["repository"]["name"]) for report in reports))
+    names = [report["repository"]["name"] for report in reports]
+    width = max(len("repository"), *map(len, names))
     heads = [
         f"{'repository':<{width}}",
         "overall",
@@ -149,8 +243,12 @@ def table(reports: Sequence[Report], seconds: float, style: Style) -> str:
         "assessed",
     ]
     header = "  ".join(heads)
-    style = Style(style.enabled, max(style.width, len(header)))  # rules as wide as the table
-    lines = [style.rule("appraise"), style.bold(header)]
+    # Rules as wide as the table, as progress drew them before the table was known.
+    style = Style(
+        style.enabled, max(style.width, _table_width(names, len(reports[0]["dimensions"])))
+    )
+    lines = [] if opened else [style.rule("appraise")]
+    lines.append(style.bold(header))
     for report in reports:
         overall = report["overall"]
         cells = [style.band(f"{_shown(d['score']):>8}", d["band"]) for d in report["dimensions"]]
@@ -170,8 +268,10 @@ def points(value: float, places: int = 0) -> str:
     return f"<{smallest:g}" if 0 < value < smallest else f"{value:.{places}f}"
 
 
-def _header(report: Report, style: Style) -> list[str]:
-    """The opening rule, then the repository's name and what it is."""
+def _header(report: Report, style: Style, opened: bool) -> list[str]:
+    """The opening rule, then the repository's name and what it is, unless progress showed them."""
+    if opened:
+        return [""]
     repository = report["repository"]
     name = style.bold(_safe(repository["name"]))
     return [style.rule("appraise"), f"{name} · {repository['description']}", ""]

@@ -1,3 +1,4 @@
+import re
 from dataclasses import replace
 from typing import Any
 
@@ -326,3 +327,66 @@ def test_quick_wins_keep_their_columns_when_a_change_is_wide(report: dict[str, A
 
     assert lines[0].index("small") == lines[1].index("medium")
     assert "Maintainability 99.1 → 99.4 medium" in lines[1]
+
+
+def test_scan_progress_marks_each_criterion_in_rubric_order(evidence: Evidence) -> None:
+    written: list[str] = []
+    progress = terminal.ScanProgress(load_rubric(), Style(False, 40), written.append)
+    progress.start(
+        evidence.summary, ["security.secrets", "security.injection", "reliability.test_ratio"]
+    )
+    opening = "".join(written)
+
+    progress.done("security.injection", True)
+    progress.done("reliability.test_ratio", False)
+    assert "".join(written) == f"{opening}"  # waits for secrets, which comes first
+    progress.done("security.secrets", False)
+
+    lines = "".join(written).removeprefix(opening).splitlines()
+    assert opening.splitlines()[1].startswith("shop · Python · ")
+    assert opening.endswith("\n\nSecurity ")
+    assert lines == ["s." + " " * 23 + "[ 67%]", "Reliability s" + " " * 21 + "[100%]"]
+    assert all(len(line) == 40 for line in (f"Security {lines[0]}", lines[1]))
+
+
+def test_scan_progress_with_nothing_to_assess_shows_only_the_header(evidence: Evidence) -> None:
+    written: list[str] = []
+    progress = terminal.ScanProgress(load_rubric(), Style(False, 40), written.append)
+
+    progress.start(evidence.summary, [])
+
+    assert "".join(written).endswith("\n\n")
+
+
+def test_table_progress_gives_each_repository_a_line_as_wide_as_the_table(
+    evidence: Evidence,
+) -> None:
+    written: list[str] = []
+    rubric = load_rubric()
+    progress = terminal.TableProgress(
+        ["shop", "a-much-longer-name"], rubric, Style(True, 20), written.append
+    )
+
+    progress.start(evidence.summary, ["security.secrets", "security.injection"])
+    progress.done("security.secrets", True)
+    progress.done("security.injection", False)
+
+    rule, line = "".join(written).splitlines()
+    width = len("a-much-longer-name") + 2 + 7 + 10 * len(rubric.dimensions) + 2 + 8
+    assert len(rule) == width
+    assert line.startswith("shop \x1b[32m.\x1b[0m\x1b[33ms\x1b[0m ")
+    assert line.endswith("[ 50%]")
+    assert len(re.sub(r"\x1b\[\d+m", "", line)) == width
+
+
+def test_after_progress_the_report_does_not_repeat_its_header(report: dict[str, Any]) -> None:
+    style = Style(False, 60)
+
+    shown = terminal.overview(report, 1.0, style, opened=True).splitlines()
+    wins = terminal.quick_wins(report, 1.0, style, opened=True).splitlines()
+    table = terminal.table([report], 1.0, style, opened=True).splitlines()
+
+    assert shown[0] == ""
+    assert shown[1].startswith("Security ")
+    assert wins[0] == ""
+    assert table[0].startswith("repository ")

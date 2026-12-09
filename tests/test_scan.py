@@ -9,10 +9,7 @@ from appraise.rubric import load_rubric
 from appraise.scan import scan
 
 
-def test_scans_a_folder_outside_git_with_every_question_answered(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr("shutil.which", lambda _: None)
+def test_scans_a_folder_outside_git_with_every_question_answered(tmp_path: Path) -> None:
     rubric = load_rubric()
     (tmp_path / "main.tf").write_text('resource "x" "y" {}\n', encoding="utf-8")
     asked = [reference for reference, _, _ in judge.questions(rubric, "infrastructure")]
@@ -33,13 +30,13 @@ def test_scans_a_folder_outside_git_with_every_question_answered(
     assert {reason.criterion for reason in evidence.not_assessed} == {
         "security.secrets",
         "security.vulnerable_dependencies",
+        "security.static_analysis",
+        "security.injection",
+        "security.configuration",
     }
 
 
-def test_explains_when_git_cannot_read_the_repository(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr("shutil.which", lambda _: None)
+def test_explains_when_git_cannot_read_the_repository(tmp_path: Path) -> None:
     (tmp_path / ".git").write_text("broken\n", encoding="utf-8")
     (tmp_path / "app.py").write_text("x = 1\n", encoding="utf-8")
 
@@ -50,10 +47,7 @@ def test_explains_when_git_cannot_read_the_repository(
     assert not any("Not a git repository" in note for note in evidence.notes)
 
 
-def test_explains_a_repository_without_commits(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr("shutil.which", lambda _: None)
+def test_explains_a_repository_without_commits(tmp_path: Path) -> None:
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
 
     evidence = scan(tmp_path, load_rubric())
@@ -63,8 +57,7 @@ def test_explains_a_repository_without_commits(
     assert len(waiting) == len(judge.QUESTIONS)
 
 
-def test_explains_a_shallow_clone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("shutil.which", lambda _: None)
+def test_explains_a_shallow_clone(tmp_path: Path) -> None:
     source, clone = tmp_path / "source", tmp_path / "clone"
     source.mkdir()
     (source / "app.py").write_text("x = 1\n", encoding="utf-8")
@@ -91,7 +84,6 @@ def test_runtime_support_is_assessed_or_says_why_not(
     def offline(*_: object, **__: object) -> None:
         raise OSError
 
-    monkeypatch.setattr("shutil.which", lambda _: None)
     monkeypatch.setattr(modernity, "CACHE", tmp_path / "cache")
     monkeypatch.setattr("urllib.request.urlopen", offline)
     if online:
