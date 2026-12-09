@@ -2,33 +2,39 @@
 # scores are banded. See docs/design.md for the reasoning.
 #
 # Weights are provisional until calibrated against real repositories.
-# Changing any weight, band or cap changes scores: bump the version.
+# Changing any weight, band, cap or penalty changes scores: bump the version.
 
-version = 1
+version = 3
 
-# Colour bands, by the lowest score each one covers.
+# Colour bands, by the lowest score each one covers. The verdict for an overall
+# score in the band can name the weakest dimension as {weakest}.
 
 [[bands]]
 name = "green"
 min = 80
+verdict = "Healthy"
 
 [[bands]]
 name = "yellow"
 min = 60
+verdict = "Keep building, watch {weakest}"
 
 [[bands]]
 name = "amber"
 min = 40
+verdict = "Fix {weakest} before building more"
 
 [[bands]]
 name = "red"
 min = 0
+verdict = "Major work needed"
 
 # Dimensions and their criteria. Criterion weights within a dimension add up to 100.
 
 [[dimensions]]
 id = "security"
 name = "Security"
+short = "Security"
 question = "Can it be attacked?"
 
 [[dimensions.criteria]]
@@ -38,17 +44,17 @@ weight = 20
 
 [[dimensions.criteria]]
 id = "vulnerable_dependencies"
-name = "Known-vulnerable dependencies"
+name = "Vulnerable dependencies"
 weight = 20
 
 [[dimensions.criteria]]
 id = "static_analysis"
-name = "Static analysis findings"
+name = "Unsafe code"
 weight = 15
 
 [[dimensions.criteria]]
 id = "access_control"
-name = "Authentication and access control"
+name = "Access control"
 weight = 15
 
 [[dimensions.criteria]]
@@ -63,12 +69,13 @@ weight = 10
 
 [[dimensions.criteria]]
 id = "supply_chain"
-name = "Supply chain: pinned CI actions, lockfiles"
+name = "Supply chain"
 weight = 10
 
 [[dimensions]]
 id = "maintainability"
 name = "Maintainability"
+short = "Maintain"
 question = "Can it keep being worked on?"
 
 [[dimensions.criteria]]
@@ -78,7 +85,7 @@ weight = 20
 
 [[dimensions.criteria]]
 id = "size"
-name = "Function and file size"
+name = "Function length"
 weight = 15
 
 [[dimensions.criteria]]
@@ -93,27 +100,28 @@ weight = 10
 
 [[dimensions.criteria]]
 id = "coupling"
-name = "Coupling and dependency cycles"
+name = "Coupling"
 weight = 20
 
 [[dimensions.criteria]]
 id = "hotspots"
-name = "Change hotspots: frequently changed and complex"
+name = "Change hotspots"
 weight = 20
 
 [[dimensions]]
 id = "reliability"
 name = "Reliability"
+short = "Reliable"
 question = "Will it break?"
 
 [[dimensions.criteria]]
-id = "test_coverage"
-name = "Test presence and coverage"
+id = "test_ratio"
+name = "Test-to-code ratio"
 weight = 30
 
 [[dimensions.criteria]]
 id = "test_quality"
-name = "Test quality: real assertions, not mocking everything"
+name = "Test quality"
 weight = 30
 
 [[dimensions.criteria]]
@@ -129,31 +137,38 @@ weight = 15
 [[dimensions]]
 id = "fit_for_purpose"
 name = "Fit for purpose"
-question = "Does it do what it says?"
+short = "Fit"
+question = "Does it do what it says, and only that?"
 
 [[dimensions.criteria]]
 id = "features_present"
-name = "Claimed features found in code"
-weight = 50
+name = "Claimed features present"
+weight = 40
 
 [[dimensions.criteria]]
 id = "features_tested"
-name = "Claimed features covered by tests"
-weight = 30
+name = "Claimed features tested"
+weight = 25
+
+[[dimensions.criteria]]
+id = "no_unrequested_features"
+name = "No unrequested features"
+weight = 20
 
 [[dimensions.criteria]]
 id = "setup_documented"
-name = "Documented setup that works"
-weight = 20
+name = "Setup documented"
+weight = 15
 
 [[dimensions]]
 id = "modernity"
 name = "Modernity"
+short = "Modern"
 question = "How dated is it?"
 
 [[dimensions.criteria]]
 id = "runtime_support"
-name = "Runtime and framework support status"
+name = "Runtime support"
 weight = 40
 
 [[dimensions.criteria]]
@@ -163,12 +178,13 @@ weight = 35
 
 [[dimensions.criteria]]
 id = "deprecated_apis"
-name = "Deprecated APIs and patterns"
+name = "Deprecated APIs"
 weight = 25
 
 [[dimensions]]
 id = "ai_readiness"
 name = "AI readiness"
+short = "AI ready"
 question = "How well can agents work in it?"
 
 [[dimensions.criteria]]
@@ -178,7 +194,7 @@ weight = 25
 
 [[dimensions.criteria]]
 id = "documentation"
-name = "Documentation and agent instruction files"
+name = "Documentation"
 weight = 25
 
 [[dimensions.criteria]]
@@ -188,7 +204,7 @@ weight = 20
 
 [[dimensions.criteria]]
 id = "context_size"
-name = "File sizes that fit in context"
+name = "Files fit in context"
 weight = 15
 
 [[dimensions.criteria]]
@@ -226,6 +242,8 @@ fit_for_purpose = 15
 modernity = 10
 ai_readiness = 15
 
+# Web services and web apps use the default weights until calibration on real
+# repos shows they should differ; detecting them still shapes the summary line.
 [[profiles]]
 id = "web_service"
 name = "Web service"
@@ -281,8 +299,8 @@ ai_readiness = 10
 # Critical caps: a finding that limits a dimension's score, whatever else is true.
 
 [[caps]]
-id = "live_secret"
-description = "Live secret committed"
+id = "secret_in_code"
+description = "Secret committed in current code"
 dimension = "security"
 max = 30
 
@@ -303,3 +321,31 @@ id = "runtime_end_of_life"
 description = "Runtime past end of life"
 dimension = "modernity"
 max = 50
+
+# What a scanned or judged finding costs its criterion, by severity.
+
+[severities]
+critical = 40
+high = 20
+medium = 8
+low = 3
+
+# What each kind of measured finding costs its criterion, the severity it is
+# reported at, and the critical cap it triggers, if any. Findings whose cost
+# depends on how much was measured, such as complex functions, are priced by
+# their check instead.
+
+[penalties]
+no_tests = { points = 100, severity = "critical", cap = "no_tests" }
+no_ci = { points = 40, severity = "high" }
+no_readme = { points = 50, severity = "high" }
+no_agent_file = { points = 30, severity = "medium" }
+no_docs_folder = { points = 20, severity = "medium" }
+large_file = { points = 10, severity = "medium" }
+unlocked_dependencies = { points = 30, severity = "medium" }
+unpinned_action = { points = 10, severity = "medium" }
+secret_in_code = { points = 50, severity = "critical", cap = "secret_in_code" }
+secret_in_history = { points = 25, severity = "high" }
+runtime_end_of_life = { points = 100, severity = "high", cap = "runtime_end_of_life" }
+runtime_minimum_end_of_life = { points = 30, severity = "medium" }
+runtime_end_of_life_soon = { points = 30, severity = "medium" }

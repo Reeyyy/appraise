@@ -7,7 +7,7 @@ Code is now written faster than people can read it. Reviewers skim, ask an AI fo
 ## Goals
 
 - **Numbers first.** Every dimension is a score from 0 to 100. Prose only on request.
-- **Repeatable.** The same commit scored twice gives the same numbers, within a small, reported margin.
+- **Repeatable.** The same commit scored twice gives the same numbers. An agent's answers are tied to the commit they judged, so they never drift onto code they didn't see.
 - **Evidence-backed.** Every point lost traces to a finding with a file and line.
 - **Actionable.** Show which fixes raise which score, and by how much.
 - **Any language.** Measurement must not depend on a per-language plugin for each metric.
@@ -24,17 +24,17 @@ Code is now written faster than people can read it. Reviewers skim, ask an AI fo
 
 ### Scan
 
-A one-line summary of what the repo is, then six bars, an overall score, a one-line verdict, and a teaser for quick wins. The HTML report adds a hexagon radar chart with one axis per dimension.
+Laid out like a pytest run: an opening rule, a one-line summary of what the repo is, a dotted line per dimension with its score and band, the top quick wins and any notes in their own sections, then a closing rule in the band's colour with the overall score, the verdict and the time taken.
 
-The summary line gives the detected profile, main language and framework, size, age, contributor count and recent activity:
+The summary line gives the repository's name, main language, framework and profile, size, age, contributor count and recent activity:
 
 ```
-Python · FastAPI web service · 42k lines · 3 yrs · 4 contributors · active this week
+shop · Python · FastAPI web service · 42k lines · 3 yrs old · 4 contributors · active this week
 ```
 
 ### Multiple repos
 
-`appraise <path> <path> ...` scans several repos and shows one row of scores per repo. A combined score across repos comes later, once single-repo accuracy is proven.
+`appraise <path> <path> ...` scans several repos and shows one row of scores per repo. `appraise all` does the same for every repo in a folder and its subfolders, up to three levels down. A combined score across repos comes later, once single-repo accuracy is proven.
 
 ### Colour bands
 
@@ -47,11 +47,11 @@ Python · FastAPI web service · 42k lines · 3 yrs · 4 contributors · active 
 
 ### Details
 
-`appraise details <dimension>` lists each criterion's score and the findings behind it, as short bullets with file:line evidence.
+`appraise details <dimension>` lists each criterion's score and weight, and under it the findings behind it, each with its penalty and file:line. A criterion that was not assessed says why, and what would fix that.
 
 ### Quick wins
 
-`appraise quick-wins` ranks open findings by points gained per unit of effort. The gain is exact, not estimated: the scorer is a pure function, so it rescores with each finding resolved and reports the difference.
+`appraise quick-wins` ranks open findings by points gained per unit of effort, ten by default or as many as `--limit` asks for. The gain is exact, not estimated: the scorer is a pure function, so it rescores with each finding resolved and reports the difference. When fixing one finding alone recovers nothing, because its criterion is already at 0 or another finding holds the same cap, every finding of that kind is one win, shown as the first with how many more are like it (`findings` in the JSON). The JSON report carries the top three, with the overall score once all three are fixed and the exact points they add; the scan shows that teaser. Scores before and after a fix are exact too, so a gain that rounding would hide still shows, as 98.2 → 98.4.
 
 ## Dimensions
 
@@ -60,15 +60,15 @@ Default weights are below; repo profiles adjust them. All weights will be calibr
 | Dimension | Weight | Question | Criteria |
 |---|---|---|---|
 | Security | 20 | Can it be attacked? | Secrets in code or history, known-vulnerable dependencies, static analysis findings, auth and access control, injection, unsafe configuration, supply chain (pinned CI actions, lockfiles) |
-| Maintainability | 20 | Can it keep being worked on? | Complexity, function and file size, duplication, dead code, coupling and dependency cycles, change hotspots (frequently changed and complex) |
-| Reliability | 15 | Will it break? | Test presence and coverage, test quality (real assertions, not mocking everything), error handling, CI running tests |
-| Fit for purpose | 15 | Does it do what it says? | Claimed features found in code, claimed features covered by tests, documented setup that works |
-| Modernity | 15 | How dated is it? | Runtime and framework end-of-life status, dependency age, deprecated APIs and patterns |
+| Maintainability | 20 | Can it keep being worked on? | Complexity, function length, duplication, dead code, coupling and dependency cycles, change hotspots (frequently changed and complex) |
+| Reliability | 15 | Will it break? | Test presence and the size of the tests against the code, test quality (real assertions, not mocking everything), error handling, CI running tests |
+| Fit for purpose | 15 | Does it do what it says, and only that? | Claimed features found in code, claimed features covered by tests, no features beyond the stated purpose, documented setup that works |
+| Modernity | 15 | How dated is it? | Runtime end-of-life status, dependency age, deprecated APIs and patterns |
 | AI readiness | 15 | How well can agents work in it? | Type coverage, documentation and agent instruction files, convention consistency, file sizes that fit in context, test speed |
 
-**No README.** Fit for purpose normally checks the claims in the README and docs. When there are none, the purpose is inferred from the code, the output says so, and confidence drops. The missing docs cost points in AI readiness, not here.
+**No README.** Fit for purpose normally checks the claims in the README and docs. When there are none, the purpose is inferred from the code and the output says so. The missing docs cost points in AI readiness, not here.
 
-**Language support.** Models work better in widely used languages. This is shown as an information line, for example `Rust: good model support`, and is not scored, so good code in a less common language is not penalised.
+**Language support.** Models work better in widely used languages. This will be shown as an information line, for example `Rust: good model support`, and not scored, so good code in a less common language is not penalised.
 
 ### Repo profiles
 
@@ -87,15 +87,15 @@ Each profile sets its own weights and marks criteria that do not apply. A criter
 
 ### The rubric file
 
-Dimensions, criteria and their weights, profiles, colour bands and critical caps all live in one versioned file, [`src/appraise/rubric.toml`](../src/appraise/rubric.toml). Loading it checks every rule (weights add up to 100, bands cover 0 to 100, every reference exists), so a mistake fails with a message naming the exact field rather than producing wrong scores. Any change to a weight, band or cap must bump the version.
+Dimensions, criteria and their weights, profiles, colour bands, critical caps and what each finding costs all live in one versioned file, [`src/appraise/rubric.toml`](../src/appraise/rubric.toml). Loading it checks every rule (weights add up to 100, bands cover 0 to 100, every reference exists, including the cap each penalty triggers), so a mistake fails with a message naming the exact field rather than producing wrong scores. Any change to a weight, band, cap or penalty must bump the version.
 
 ### Critical caps
 
-A weighted average hides disasters. Certain findings cap a dimension regardless of everything else:
+A weighted average hides disasters. Certain findings cap a dimension regardless of everything else. Scoring refuses a finding whose cap is not in the rubric for that finding's dimension, rather than quietly ignoring it:
 
 | Finding | Cap |
 |---|---|
-| Live secret committed | Security 30 |
+| Secret committed in current code | Security 30 |
 | Dependency with a known critical, exploitable vulnerability | Security 40 |
 | No tests at all | Reliability 30 |
 | Runtime past end of life | Modernity 50 |
@@ -111,9 +111,19 @@ The overall score is the weighted mean of the six dimensions. The verdict reads 
 | 40 to 59 | Fix *weakest* before building more |
 | Below 40 | Major work needed |
 
-### Confidence
+### How a score is calculated
 
-Each score carries a confidence figure: how much of the repo was analysed, and how much repeated AI judgements disagreed. Shown as `72 ±3` in the terminal and in full in JSON.
+Every check produces findings, and each finding costs its criterion some points: a criterion scores 100 less its penalties, never below 0. Most measured criteria set penalties so that a tolerated share of offenders reaches 0 (for example a fifth of all functions being too complex), and every offender costs the same. A few, such as an unlocked manifest or an oversized file, cost a fixed amount each. A dimension is the weighted mean of its assessed criteria, then any critical cap applies. Because a score is pure arithmetic over findings, a quick win's gain is exact: Appraise removes the finding and scores again.
+
+The rubric prices every finding that is not counted per offender. A scanned or judged finding costs a fixed amount for its severity (critical 40, high 20, medium 8, low 3). A measured finding that is simply present or absent, such as no README or an unpinned CI action, costs what the rubric sets for its kind, and the rubric also gives it a severity and, where one applies, a cap.
+
+Every finding has a severity: critical, high, medium or low. Severity says how bad a finding is, separately from what it costs, and the JSON report carries it so agents and scripts can sort or filter by it. Findings counted per offender, such as complex functions, are low; too little test code is medium.
+
+### Coverage
+
+A criterion with nothing to look at, or one the agent has not judged yet, is not assessed. Its weight is shared among the rest of its dimension, as for a criterion that does not apply, but unlike that case it lowers coverage: the share of weight that was assessed. Coverage below 100% is shown next to the score, so a high score from little evidence never looks like a high score from a full scan.
+
+When a check could have assessed a criterion but couldn't, the criterion carries the reason, and the fix when there is one: gitleaks or osv-scanner not installed or failing, endoflife.date unreachable or not listing the runtime, or a question no agent has answered yet. The JSON report gives it as `criteria[].reason`, `appraise details` shows it beside the criterion, and the scan lists each distinct reason once. The report's `notes` are kept for limits on the scan as a whole, such as git being unable to read the repository.
 
 ## Architecture
 
@@ -121,14 +131,14 @@ Each score carries a confidence figure: how much of the repo was analysed, and h
 measure  →  judge  →  score  →  report
 ```
 
-1. **Measure** (deterministic). Parse every file with [tree-sitter](https://tree-sitter.github.io/), which covers more than 100 languages, for size, complexity, duplication and structure. Read git history for churn and ownership. Call established tools for the rest: [gitleaks](https://github.com/gitleaks/gitleaks) for secrets, [osv-scanner](https://github.com/google/osv-scanner) for vulnerable dependencies, and [endoflife.date](https://endoflife.date) for runtime support status.
+1. **Measure** (deterministic). [lizard](https://github.com/terryyin/lizard) measures function length and complexity in more than 30 languages; duplication is found by hashing runs of lines. Read git history for churn and contributors. Call established tools for the rest: [gitleaks](https://github.com/gitleaks/gitleaks) for secrets, [osv-scanner](https://github.com/google/osv-scanner) for vulnerable dependencies, and [endoflife.date](https://endoflife.date) for runtime support status.
 2. **Judge** (AI, bounded). Only for what measurement cannot see: whether claimed features exist, whether auth is enforced, whether conventions are consistent. Each judgement is a fixed question with a fixed answer shape, and every answer must cite file and line. Citations are checked against the repo; an answer whose citation does not exist is discarded.
 3. **Score** (deterministic). Plain functions turn measurements and judgements into scores, using a versioned rubric file. No I/O, fully unit tested.
-4. **Report.** Terminal, JSON (versioned schema), HTML with the radar chart, and SARIF so findings appear in GitHub code scanning.
+4. **Report.** The JSON report (versioned schema) is the one contract: it carries the scores, every finding, why each unassessed criterion was not assessed, the repository's description and the best quick wins with the overall score once they are fixed. The terminal display for people is rendered from it, never from internal objects, and `--json` prints it for agents and scripts, so both see the same facts. Everything stays in the terminal: there is no HTML page or other file output.
 
 ### Who runs the AI
 
-The judging step does not call a model itself. The CLI writes the questions and the evidence for each one; the agent running the skill answers them; the CLI validates the answers and scores. This means:
+The judging step does not call a model itself. The CLI writes the questions and the answer format; the agent running the skill answers them from the code; the CLI validates the answers and scores. This means:
 
 - no API key, and it works with whichever agent the user already has;
 - the scoring maths never depends on the model.
@@ -138,9 +148,9 @@ A standalone mode with an API key, for CI, comes later.
 ### Repeatability
 
 - Measurement is deterministic.
-- Judgements are cached by the content hash of the evidence, so unchanged code is not re-judged.
-- Each new judgement runs three times; the median is used and the spread feeds the confidence figure.
-- The rubric is versioned. Scores from different rubric versions are never compared without a warning.
+- Judgements are saved in `.appraise/answers.json` with the commit they were made for, and reused until the code changes. Answers for another commit are ignored, never silently mixed in.
+- A judgement only produces findings. Severities map to fixed penalties, so the model never chooses a score.
+- The rubric is versioned, and every report records the version it was scored with, so scores from different versions are never mistaken for each other.
 
 ## Accuracy
 
@@ -149,11 +159,11 @@ Precision matters more than coverage. Before any release:
 - **Planted-problem fixtures.** Small repos with known, deliberate issues. Appraise must find them and score them where expected.
 - **Stability check.** Scoring the same commit five times must vary by 3 points or less on every dimension.
 - **Reference repos.** Well-known open source projects, checked by hand for sensible results.
-- **Self-scan.** Appraise scores itself as part of `scripts/check.py`, which fails below 85 on any dimension.
+- **Self-scan.** Appraise scores itself as part of `scripts/check.py`, which fails below 85 on any assessed dimension.
 
 ## Packaging
 
-- **Python CLI**, installed with `uv tool install repoappraise` or `pipx install repoappraise`, which provide the `appraise` command. Python because it is the most readable option and has mature tree-sitter bindings.
+- **Python CLI**, published on PyPI as `repoappraise` from the first release (the bare name is taken) and installed with `uv tool install repoappraise` or `pipx install repoappraise`, which provide the `appraise` command. Until then it installs from GitHub. Python because it is the most readable option and has mature code analysis libraries.
 - **Agent Skill** (`SKILL.md`, per the [Agent Skills standard](https://agentskills.io)), so the same skill works across agents.
 - Shell scripts are avoided: they do not run on Windows.
 
@@ -163,7 +173,7 @@ Appraise is MIT. Ideas may come from anywhere; code may only be copied from MIT 
 
 | Project | Licence | Policy |
 |---|---|---|
-| aislop, lizard, jscpd, gitleaks, tree-sitter | MIT | Copy allowed, keep notice |
+| aislop, lizard, jscpd, gitleaks | MIT | Copy allowed, keep notice |
 | osv-scanner, OpenSSF Scorecard | Apache-2.0 | Copy allowed, keep notice |
 | semgrep | LGPL-2.1 | Call as an external tool only |
 | repowise | AGPL-3.0 | Ideas only, no code |
@@ -175,13 +185,13 @@ Appraise is MIT. Ideas may come from anywhere; code may only be copied from MIT 
 - [aislop](https://github.com/scanaislop/aislop): deterministic 0 to 100 score for AI-generated code patterns, multi-agent integration.
 - [desloppify](https://github.com/peteromallet/desloppify): mechanical checks plus LLM review, with a fix queue.
 - [OpenSSF Scorecard](https://github.com/ossf/scorecard): supply-chain security checks.
-- [Quodeq](https://pypi.org/project/quodeq/): AI-driven scores on six ISO 25010 quality dimensions, using a coding agent as its engine. Review before building the judging step.
+- [Quodeq](https://pypi.org/project/quodeq/): AI-driven scores on six ISO 25010 quality dimensions, using a coding agent as its engine.
 
 None of these score fit for purpose, modernity or AI readiness, or combine security, maintainability and reliability into one view. That is the gap Appraise fills.
 
 ## Open questions
 
 - Final weights for each profile, after calibration on real repos.
-- How to estimate fix effort for quick wins: fixed per rule, or judged.
+- Whether fix effort for quick wins, now fixed per rule for measured findings and judged for the agent's, needs calibrating.
 - Combined score across repos: weight by size, by criticality, or let the user choose.
-- Whether to include git-history secrets by default (slow on large repos).
+- Whether reading git history for secrets, done by default for a whole repository, should become optional on very large ones.

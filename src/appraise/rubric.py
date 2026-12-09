@@ -11,12 +11,33 @@ from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import Any, get_args
+
+from appraise.model import Penalty, Severity
 
 WEIGHT_TOTAL = 100
 LOWEST_SCORE = 0
 HIGHEST_SCORE = 100
 FALLBACK_PROFILE = "general"
+SHORT_LENGTH = 8
+PENALTIES = frozenset(
+    {
+        "no_tests",
+        "no_ci",
+        "no_readme",
+        "no_agent_file",
+        "no_docs_folder",
+        "large_file",
+        "unlocked_dependencies",
+        "unpinned_action",
+        "secret_in_code",
+        "secret_in_history",
+        "runtime_end_of_life",
+        "runtime_minimum_end_of_life",
+        "runtime_end_of_life_soon",
+    }
+)
+"""The kinds of measured finding the checks price from the rubric."""
 
 _ID_PATTERN = re.compile(r"[a-z][a-z0-9_]*")
 
@@ -36,6 +57,8 @@ class Criterion:
 class Dimension:
     id: str
     name: str
+    short: str
+    """A label of at most eight characters, for tables."""
     question: str
     criteria: tuple[Criterion, ...]
 
@@ -54,6 +77,11 @@ class Profile:
 class Band:
     name: str
     minimum: int
+    verdict: str
+    """Verdict for an overall score in this band; ``{weakest}`` names the weakest dimension."""
+
+    def verdict_for(self, weakest: str) -> str:
+        return self.verdict.format(weakest=weakest)
 
 
 @dataclass(frozen=True)
@@ -72,6 +100,14 @@ class Rubric:
     bands: tuple[Band, ...]
     """Highest minimum first."""
     caps: tuple[Cap, ...]
+    severities: Mapping[Severity, int]
+    """What a scanned or judged finding costs, by severity."""
+    penalties: Mapping[str, Penalty]
+    """What each kind of measured finding costs, keyed by the ids in ``PENALTIES``."""
+
+    def severity_penalty(self, severity: Severity) -> Penalty:
+        """What a scanned or judged finding of this severity costs."""
+        return Penalty(self.severities[severity], severity)
 
     def band_for(self, score: int) -> Band:
         """Return the colour band a score falls in."""
@@ -97,24 +133,36 @@ def load_rubric(path: Path | None = None) -> Rubric:
 
 def parse_rubric(data: Mapping[str, Any]) -> Rubric:
     """Validate parsed rubric data and build a Rubric from it."""
-    _check_keys(data, {"version", "bands", "dimensions", "profiles", "caps"}, "rubric")
+    _check_keys(
+        data,
+        {"version", "bands", "dimensions", "profiles", "caps", "severities", "penalties"},
+        "rubric",
+    )
     version = _whole_number(data, "version", "", minimum=1)
     bands = _parse_bands(_tables(data, "bands", ""))
     dimensions = _parse_dimensions(_tables(data, "dimensions", ""))
     by_id = {dimension.id: dimension for dimension in dimensions}
     profiles = _parse_profiles(_tables(data, "profiles", ""), by_id)
     caps = _parse_caps(_tables(data, "caps", ""), by_id)
-    return Rubric(version, dimensions, profiles, bands, caps)
+    severities = _parse_severities(_table(data, "severities", ""))
+    penalties = _parse_penalties(_table(data, "penalties", ""), severities, caps)
+    return Rubric(version, dimensions, profiles, bands, caps, severities, penalties)
 
 
 def _parse_bands(tables: list[Mapping[str, Any]]) -> tuple[Band, ...]:
     bands = []
     for index, table in enumerate(tables):
         where = f"bands[{index}]"
-        _check_keys(table, {"name", "min"}, where)
+        _check_keys(table, {"name", "min", "verdict"}, where)
         name = _text(table, "name", where)
         minimum = _whole_number(table, "min", where, minimum=LOWEST_SCORE, maximum=HIGHEST_SCORE)
-        bands.append(Band(name, minimum))
+        verdict = _text(table, "verdict", where)
+        try:
+            verdict.format(weakest="")
+        except (AttributeError, KeyError, IndexError, ValueError) as error:
+            message = f"{where}.verdict: only {{weakest}} may be used as a placeholder"
+            raise RubricError(message) from error
+        bands.append(Band(name, minimum, verdict))
     _check_unique([band.name for band in bands], "bands", "name")
     _check_unique([str(band.minimum) for band in bands], "bands", "min")
     if all(band.minimum != LOWEST_SCORE for band in bands):
@@ -127,19 +175,28 @@ def _parse_dimensions(tables: list[Mapping[str, Any]]) -> tuple[Dimension, ...]:
     dimensions = []
     for index, table in enumerate(tables):
         position = f"dimensions[{index}]"
-        _check_keys(table, {"id", "name", "question", "criteria"}, position)
+        _check_keys(table, {"id", "name", "short", "question", "criteria"}, position)
         dimension_id = _id(table, position)
         where = f"dimensions.{dimension_id}"
         dimensions.append(
             Dimension(
                 id=dimension_id,
                 name=_text(table, "name", where),
+                short=_short(table, where),
                 question=_text(table, "question", where),
                 criteria=_parse_criteria(_tables(table, "criteria", where), f"{where}.criteria"),
             )
         )
     _check_unique([dimension.id for dimension in dimensions], "dimensions", "id")
     return tuple(dimensions)
+
+
+def _short(table: Mapping[str, Any], where: str) -> str:
+    short = _text(table, "short", where)
+    if len(short) > SHORT_LENGTH:
+        message = f"{where}.short: must be at most {SHORT_LENGTH} characters"
+        raise RubricError(message)
+    return short
 
 
 def _parse_criteria(tables: list[Mapping[str, Any]], where: str) -> tuple[Criterion, ...]:
@@ -189,10 +246,7 @@ def _parse_profile_weights(
     table: Mapping[str, Any], where: str, dimensions: Mapping[str, Dimension]
 ) -> Mapping[str, int]:
     weights_where = f"{where}.weights"
-    weights_table = table["weights"]
-    if not isinstance(weights_table, dict):
-        message = f"{weights_where}: must be a table"
-        raise RubricError(message)
+    weights_table = _table(table, "weights", where)
     _check_keys(weights_table, set(dimensions), weights_where)
     weights = {
         dimension_id: _whole_number(weights_table, dimension_id, weights_where, minimum=1)
@@ -254,6 +308,40 @@ def _parse_caps(
     return tuple(caps)
 
 
+def _parse_severities(table: Mapping[str, Any]) -> Mapping[Severity, int]:
+    severities: tuple[Severity, ...] = get_args(Severity)
+    _check_keys(table, set(severities), "severities")
+    return MappingProxyType(
+        {
+            severity: _whole_number(table, severity, "severities", minimum=1, maximum=HIGHEST_SCORE)
+            for severity in severities
+        }
+    )
+
+
+def _parse_penalties(
+    table: Mapping[str, Any], severities: Mapping[Severity, int], caps: tuple[Cap, ...]
+) -> Mapping[str, Penalty]:
+    _check_keys(table, set(PENALTIES), "penalties")
+    cap_ids = {cap.id for cap in caps}
+    penalties = {}
+    for penalty_id in sorted(PENALTIES):
+        where = f"penalties.{penalty_id}"
+        entry = _table(table, penalty_id, "penalties")
+        _check_keys(entry, {"points", "severity"} | ({"cap"} & entry.keys()), where)
+        severity = entry["severity"]
+        if severity not in severities:
+            message = f"{where}.severity: must be one of {', '.join(severities)}"
+            raise RubricError(message)
+        cap = _text(entry, "cap", where) if "cap" in entry else None
+        if cap is not None and cap not in cap_ids:
+            message = f"{where}.cap: {cap!r} is not a known cap"
+            raise RubricError(message)
+        points = _whole_number(entry, "points", where, minimum=1, maximum=HIGHEST_SCORE)
+        penalties[penalty_id] = Penalty(points, severity, cap)
+    return MappingProxyType(penalties)
+
+
 def _key_path(where: str, key: str) -> str:
     return f"{where}.{key}" if where else key
 
@@ -289,6 +377,14 @@ def _tables(table: Mapping[str, Any], key: str, where: str) -> list[Mapping[str,
     value = table[key]
     if not isinstance(value, list) or not value or not all(isinstance(v, dict) for v in value):
         message = f"{_key_path(where, key)}: must be a non-empty list of tables"
+        raise RubricError(message)
+    return value
+
+
+def _table(table: Mapping[str, Any], key: str, where: str) -> Mapping[str, Any]:
+    value = table[key]
+    if not isinstance(value, dict):
+        message = f"{_key_path(where, key)}: must be a table"
         raise RubricError(message)
     return value
 

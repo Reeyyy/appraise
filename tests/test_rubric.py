@@ -1,3 +1,4 @@
+import re
 import tomllib
 from importlib.resources import files
 from pathlib import Path
@@ -5,7 +6,10 @@ from typing import Any
 
 import pytest
 
+from appraise.model import Finding, Penalty
 from appraise.rubric import RubricError, load_rubric, parse_rubric
+
+SOURCE = Path(__file__).parents[1] / "src" / "appraise"
 
 DELETE = object()
 
@@ -29,7 +33,7 @@ def change(data: dict[str, Any], path: tuple[str | int, ...], value: object) -> 
 def test_default_rubric_loads() -> None:
     rubric = load_rubric()
 
-    assert rubric.version == 1
+    assert rubric.version == 3
     assert [dimension.id for dimension in rubric.dimensions] == [
         "security",
         "maintainability",
@@ -48,11 +52,30 @@ def test_default_rubric_loads() -> None:
     }
     assert [band.name for band in rubric.bands] == ["green", "yellow", "amber", "red"]
     assert {cap.id for cap in rubric.caps} == {
-        "live_secret",
+        "secret_in_code",
         "critical_vulnerability",
         "no_tests",
         "runtime_end_of_life",
     }
+    assert dict(rubric.severities) == {"critical": 40, "high": 20, "medium": 8, "low": 3}
+    assert rubric.penalties["no_tests"] == Penalty(100, "critical", "no_tests")
+    assert rubric.penalties["no_ci"] == Penalty(40, "high")
+
+
+def test_a_penalty_makes_findings_of_its_kind() -> None:
+    finding = (
+        load_rubric()
+        .penalties["secret_in_code"]
+        .finding("security.secrets", "Key", file="a.py", line=3, effort="small")
+    )
+
+    assert finding == Finding(
+        "security.secrets", "Key", 50, "critical", "a.py", 3, "small", "secret_in_code"
+    )
+
+
+def test_a_severity_has_a_penalty_without_a_cap() -> None:
+    assert load_rubric().severity_penalty("high") == Penalty(20, "high")
 
 
 def test_general_profile_uses_the_design_weights() -> None:
@@ -92,6 +115,10 @@ def test_band_for_score(score: int, band: str) -> None:
     assert load_rubric().band_for(score).name == band
 
 
+def test_band_verdict_names_the_weakest_dimension() -> None:
+    assert load_rubric().band_for(65).verdict_for("Security") == "Keep building, watch Security"
+
+
 @pytest.mark.parametrize("score", [-1, 101])
 def test_band_for_rejects_scores_out_of_range(score: int) -> None:
     with pytest.raises(ValueError, match=f"score must be from 0 to 100, got {score}"):
@@ -101,9 +128,9 @@ def test_band_for_rejects_scores_out_of_range(score: int) -> None:
 def test_loads_a_rubric_from_a_path(tmp_path: Path) -> None:
     text = files("appraise").joinpath("rubric.toml").read_text(encoding="utf-8")
     path = tmp_path / "rubric.toml"
-    path.write_text(text.replace("version = 1", "version = 2"), encoding="utf-8")
+    path.write_text(text.replace("version = 3", "version = 4"), encoding="utf-8")
 
-    assert load_rubric(path).version == 2
+    assert load_rubric(path).version == 4
 
 
 def test_invalid_toml_is_reported(tmp_path: Path) -> None:
@@ -163,6 +190,30 @@ ALL_MODERNITY = [
         ),
         pytest.param(
             ("bands", 0, "colour"), "x", "bands[0]: unknown colour", id="band-unknown-key"
+        ),
+        pytest.param(
+            ("dimensions", 0, "short"),
+            "Securities",
+            "dimensions.security.short: must be at most 8 characters",
+            id="short-too-long",
+        ),
+        pytest.param(
+            ("bands", 1, "verdict"),
+            "Watch {strongest}",
+            "bands[1].verdict: only {weakest} may be used",
+            id="verdict-unknown-placeholder",
+        ),
+        pytest.param(
+            ("bands", 1, "verdict"),
+            "Watch {",
+            "bands[1].verdict: only {weakest} may be used",
+            id="verdict-broken-placeholder",
+        ),
+        pytest.param(
+            ("bands", 1, "verdict"),
+            "Watch {weakest.name}",
+            "bands[1].verdict: only {weakest} may be used",
+            id="verdict-placeholder-attribute",
         ),
         pytest.param(
             ("dimensions", 0, "id"),
@@ -281,17 +332,72 @@ ALL_MODERNITY = [
         pytest.param(
             ("caps", 0, "dimension"),
             "speed",
-            "caps.live_secret.dimension: 'speed' is not a known dimension",
+            "caps.secret_in_code.dimension: 'speed' is not a known dimension",
             id="cap-unknown-dimension",
         ),
         pytest.param(
             ("caps", 0, "max"),
             -1,
-            "caps.live_secret.max: must be a whole number from 0 to 100",
+            "caps.secret_in_code.max: must be a whole number from 0 to 100",
             id="cap-out-of-range",
         ),
         pytest.param(
-            ("caps", 1, "id"), "live_secret", "caps: duplicate id 'live_secret'", id="cap-duplicate"
+            ("caps", 1, "id"),
+            "secret_in_code",
+            "caps: duplicate id 'secret_in_code'",
+            id="cap-duplicate",
+        ),
+        pytest.param(
+            ("severities", "high"), DELETE, "severities: missing high", id="severity-missing"
+        ),
+        pytest.param(
+            ("severities", "low"),
+            0,
+            "severities.low: must be a whole number from 1 to 100",
+            id="severity-zero",
+        ),
+        pytest.param(("severities",), [], "severities: must be a table", id="severities-list"),
+        pytest.param(
+            ("penalties", "no_ci"), DELETE, "penalties: missing no_ci", id="penalty-missing"
+        ),
+        pytest.param(
+            ("penalties", "no_lint"),
+            {"points": 5, "severity": "low"},
+            "penalties: unknown no_lint",
+            id="penalty-unknown",
+        ),
+        pytest.param(
+            ("penalties", "no_ci"), 40, "penalties.no_ci: must be a table", id="penalty-not-table"
+        ),
+        pytest.param(
+            ("penalties", "no_ci", "points"),
+            101,
+            "penalties.no_ci.points: must be a whole number from 1 to 100",
+            id="penalty-too-high",
+        ),
+        pytest.param(
+            ("penalties", "no_ci", "severity"),
+            "severe",
+            "penalties.no_ci.severity: must be one of critical, high, medium, low",
+            id="penalty-unknown-severity",
+        ),
+        pytest.param(
+            ("penalties", "no_ci", "effort"),
+            "small",
+            "penalties.no_ci: unknown effort",
+            id="penalty-unknown-key",
+        ),
+        pytest.param(
+            ("penalties", "no_tests", "cap"),
+            "no_test",
+            "penalties.no_tests.cap: 'no_test' is not a known cap",
+            id="penalty-unknown-cap",
+        ),
+        pytest.param(
+            ("penalties", "no_tests", "cap"),
+            "",
+            "penalties.no_tests.cap: must be non-empty text",
+            id="penalty-blank-cap",
         ),
     ],
 )
@@ -305,3 +411,11 @@ def test_invalid_rubric_is_rejected(
         parse_rubric(data)
 
     assert message in str(error.value)
+
+
+def test_every_cap_a_finding_can_set_is_in_the_rubric() -> None:
+    source = "".join(path.read_text(encoding="utf-8") for path in SOURCE.glob("*.py"))
+    named = set(re.findall(r'"(\w+)"', source))
+    caps = {cap.id for cap in load_rubric().caps}
+
+    assert caps <= named  # every cap is set somewhere, by its exact id

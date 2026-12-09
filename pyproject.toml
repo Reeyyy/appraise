@@ -7,7 +7,9 @@ license = "MIT"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "Conner Reynolds" }]
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "lizard>=1.26.1",
+]
 classifiers = [
     "Development Status :: 2 - Pre-Alpha",
     "Environment :: Console",
@@ -33,10 +35,12 @@ module-name = "appraise"
 
 [dependency-groups]
 dev = [
+    "jsonschema>=4.26.0",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.6",
+    "types-jsonschema>=4.26.0.20261006",
 ]
 
 [tool.ruff]
@@ -65,6 +69,8 @@ select = [
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = [
     "S101",     # assert is how pytest checks
+    "S603",     # tests run fixed commands
+    "S607",     # git from PATH, as users run it
     "PLR2004",  # literal values are clearer in tests
 ]
 
@@ -72,6 +78,10 @@ select = [
 strict = true
 warn_unreachable = true
 files = ["src", "tests", "scripts"]
+
+[[tool.mypy.overrides]]
+module = ["lizard", "lizard_languages"]  # ships without type hints
+ignore_missing_imports = true
 
 [tool.pytest]
 minversion = "9.0"

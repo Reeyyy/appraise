@@ -10,6 +10,8 @@ import subprocess
 import sys
 
 OLDEST_SUPPORTED_PYTHON = "3.12"
+SELF_SCAN_MINIMUM = "85"
+"""Appraise must score at least this on itself, overall and in every dimension."""
 
 
 def checks(uv: str) -> list[list[str]]:
@@ -20,6 +22,7 @@ def checks(uv: str) -> list[list[str]]:
         [uv, "run", "mypy"],
         [uv, "run", "pytest", "--cov"],
         [uv, "run", "--isolated", "--python", OLDEST_SUPPORTED_PYTHON, "pytest", "--quiet"],
+        [uv, "run", "appraise", "--fail-under", SELF_SCAN_MINIMUM],
     ]
 
 

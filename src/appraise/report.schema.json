@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Reeyyy/appraise/report.schema.json",
+  "title": "Appraise report",
+  "description": "Scores for one repository. Version 2.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "appraise_version", "rubric_version", "repository", "overall", "dimensions", "quick_wins", "notes"],
+  "properties": {
+    "schema_version": { "const": 2 },
+    "appraise_version": { "type": "string" },
+    "rubric_version": { "type": "integer", "minimum": 1 },
+    "repository": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "commit", "profile", "language", "framework", "lines", "age_years", "contributors", "days_since_last_commit", "description"],
+      "properties": {
+        "name": { "type": "string" },
+        "commit": { "type": ["string", "null"] },
+        "profile": { "type": "string" },
+        "language": { "type": ["string", "null"] },
+        "framework": { "type": ["string", "null"] },
+        "lines": { "type": "integer", "minimum": 0 },
+        "age_years": { "type": ["number", "null"], "minimum": 0 },
+        "contributors": { "type": ["integer", "null"], "minimum": 0 },
+        "days_since_last_commit": { "type": ["integer", "null"], "minimum": 0 },
+        "description": {
+          "description": "What the repository is, in words: language, kind, size, age, people and activity.",
+          "type": "string"
+        }
+      }
+    },
+    "overall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["score", "band", "verdict", "weakest", "coverage"],
+      "properties": {
+        "score": { "$ref": "#/$defs/score" },
+        "band": { "type": "string" },
+        "verdict": { "type": "string" },
+        "weakest": { "description": "Id of the weakest assessed dimension, the one the verdict names.", "type": "string" },
+        "coverage": { "$ref": "#/$defs/share" }
+      }
+    },
+    "dimensions": { "type": "array", "items": { "$ref": "#/$defs/dimension" } },
+    "quick_wins": {
+      "description": "The best fixes for the effort, the overall score once all of them are fixed, and the exact overall points they add.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["overall", "gain", "fixes"],
+      "properties": {
+        "overall": { "$ref": "#/$defs/score" },
+        "gain": { "type": "number", "minimum": 0 },
+        "fixes": { "type": "array", "items": { "$ref": "#/$defs/quick_win" } }
+      }
+    },
+    "notes": {
+      "description": "Limits on the scan as a whole. Why a single criterion was not assessed is in its reason.",
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  },
+  "$defs": {
+    "score": { "type": "integer", "minimum": 0, "maximum": 100 },
+    "exact": { "type": "number", "minimum": 0, "maximum": 100 },
+    "share": { "type": "number", "minimum": 0, "maximum": 1 },
+    "dimension": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "short", "question", "weight", "score", "band", "coverage", "cap", "criteria"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "short": { "type": "string", "maxLength": 8 },
+        "question": { "type": "string" },
+        "weight": { "type": "integer", "minimum": 1 },
+        "score": { "oneOf": [{ "$ref": "#/$defs/score" }, { "type": "null" }] },
+        "band": { "type": ["string", "null"] },
+        "coverage": { "$ref": "#/$defs/share" },
+        "cap": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "description", "max"],
+              "properties": {
+                "id": { "type": "string" },
+                "description": { "type": "string" },
+                "max": { "$ref": "#/$defs/score" }
+              }
+            }
+          ]
+        },
+        "criteria": { "type": "array", "items": { "$ref": "#/$defs/criterion" } }
+      }
+    },
+    "criterion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "weight", "status", "score", "band", "source", "summary", "findings", "reason"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$" },
+        "name": { "type": "string" },
+        "weight": { "type": "integer", "minimum": 1 },
+        "status": { "enum": ["scored", "not_assessed", "not_applicable"] },
+        "score": { "oneOf": [{ "$ref": "#/$defs/score" }, { "type": "null" }] },
+        "band": { "type": ["string", "null"] },
+        "source": { "enum": ["measured", "judged", null] },
+        "summary": { "type": ["string", "null"] },
+        "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } },
+        "reason": {
+          "description": "Why a check could not assess this criterion, when it said; null otherwise.",
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["text", "fix"],
+              "properties": {
+                "text": { "type": "string" },
+                "fix": { "type": ["string", "null"] }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["message", "penalty", "severity", "file", "line", "effort", "cap"],
+      "properties": {
+        "message": { "type": "string" },
+        "penalty": { "type": "number", "minimum": 0 },
+        "severity": { "enum": ["critical", "high", "medium", "low"] },
+        "file": { "type": ["string", "null"] },
+        "line": { "type": ["integer", "null"], "minimum": 1 },
+        "effort": { "enum": ["small", "medium", "large"] },
+        "cap": { "type": ["string", "null"] }
+      }
+    },
+    "quick_win": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["criterion", "dimension", "message", "penalty", "severity", "file", "line", "effort", "cap", "findings", "before", "after", "gain"],
+      "description": "A fix and the score it recovers. The finding shown is the first of `findings` alike in criterion, penalty and cap: 1 unless fixing one alone recovers nothing, when the fix is all of them.",
+      "properties": {
+        "criterion": { "type": "string", "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$" },
+        "dimension": { "type": "string" },
+        "message": { "type": "string" },
+        "penalty": { "type": "number", "minimum": 0 },
+        "severity": { "enum": ["critical", "high", "medium", "low"] },
+        "file": { "type": ["string", "null"] },
+        "line": { "type": ["integer", "null"], "minimum": 1 },
+        "effort": { "enum": ["small", "medium", "large"] },
+        "cap": { "type": ["string", "null"] },
+        "findings": { "type": "integer", "minimum": 1 },
+        "before": { "description": "The dimension's score before rounding.", "oneOf": [{ "$ref": "#/$defs/exact" }, { "type": "null" }] },
+        "after": { "description": "The dimension's score before rounding, with this fix.", "oneOf": [{ "$ref": "#/$defs/exact" }, { "type": "null" }] },
+        "gain": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    }
+  }
+}
