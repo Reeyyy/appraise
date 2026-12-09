@@ -2,7 +2,7 @@
 
 [![check](https://github.com/Reeyyy/appraise/actions/workflows/check.yml/badge.svg)](https://github.com/Reeyyy/appraise/actions/workflows/check.yml)
 
-AI now writes much of our code, faster than anyone can read it. Appraise gives you a quick way to make sense of a codebase, however large: a number for each part of its health, and a short list of the fixes that would raise it most.
+AI now writes most of our code, faster than anyone can read it. Appraise gives any codebase a quick appraisal: a score out of 100 on six measures of its health, and the quick fixes that would raise it most.
 
 Appraise scores a codebase from 0 to 100 on six things: security, maintainability, reliability, fit for purpose, modernity and AI readiness. Every point it takes off comes from a specific finding, with the file and line wherever there is one.
 
