@@ -23,6 +23,8 @@ from appraise.modernity import check_runtimes
 from appraise.profile import detect
 from appraise.rubric import Rubric
 from appraise.scanners import scan_secrets, scan_vulnerabilities
+from appraise.test_run import CRITERION as TEST_SPEED
+from appraise.test_run import check_test_speed
 from appraise.type_coverage import CRITERION as TYPES
 from appraise.type_coverage import check_type_coverage
 
@@ -39,6 +41,8 @@ class Context:
     changes: Mapping[str, int]
     """Commits touching each file recently, for hotspots; empty without history."""
     today: date
+    run_tests: bool = False
+    """Whether the repository's own tests may be run."""
 
 
 @dataclass(frozen=True)
@@ -83,6 +87,7 @@ CHECKS: tuple[Check, ...] = (
     Check((habits.TESTS,), lambda c: [habits.check_test_quality(c.repo)]),
     Check((TYPES,), lambda c: [check_type_coverage(c.repo)]),
     Check((CONVENTIONS,), lambda c: [check_conventions(c.repo, c.rubric)]),
+    Check((TEST_SPEED,), lambda c: [check_test_speed(c.repo)] if c.run_tests else []),
 )
 """Every measuring check, in no particular order: they run side by side."""
 
@@ -106,8 +111,13 @@ def scan(
     rubric: Rubric,
     profile: str | None = None,
     progress: Progress | None = None,
+    *,
+    run_tests: bool = False,
 ) -> Evidence:
-    """Everything Appraise can measure about a repository, plus any valid judgements."""
+    """Everything Appraise can measure about a repository, plus any valid judgements.
+
+    ``run_tests`` runs the repository's own test suites to time them.
+    """
     progress = progress or _Quiet()
     repo, history = open_repo(root)
     detected = detect(repo)
@@ -116,7 +126,8 @@ def scan(
     applicable = _applicable(rubric, profile)
     progress.start(summary, applicable)
 
-    context = Context(repo, rubric, profile, history.changes if history else {}, date.today())
+    changes = history.changes if history else {}
+    context = Context(repo, rubric, profile, changes, date.today(), run_tests)
     measured, failed = _measure(context, set(applicable), progress)
     asked = [r for r, _, _ in judge.questions(rubric, profile) if r not in measured]
     judged, notes = judge.load_answers(repo, rubric, summary.commit, set(asked))

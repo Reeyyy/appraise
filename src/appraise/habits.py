@@ -13,10 +13,15 @@ import ast
 import re
 from collections.abc import Iterator
 
-from appraise.inventory import Repo
+from appraise.inventory import Repo, SourceFile
 from appraise.model import Assessment, Finding
-from appraise.parsing import PythonModule, block, line_of, python_modules, scripts
+from appraise.parsing import PythonModule, Script, block, line_of, python_modules, scripts
 from appraise.rubric import Rubric
+
+SILENT = "An error is caught and silently ignored; handle it, log it or let it rise"
+BARE = "A bare except also catches Ctrl+C and exits; catch Exception instead"
+EMPTY_CATCH = "An empty catch silently ignores an error; handle it or log it"
+EMPTY_ERR_CHECK = "An empty if err != nil block ignores the error; handle or return it"
 
 ERRORS = "reliability.error_handling"
 TESTS = "reliability.test_quality"
@@ -49,44 +54,43 @@ def check_error_handling(repo: Repo, rubric: Rubric) -> Assessment | None:
     go = [f for f in repo.code if f.language == "Go" and not f.is_test]
     if not modules and not found and not go:
         return None
-    findings: list[Finding] = []
-    swallowed, bare = rubric.penalties["swallowed_error"], rubric.penalties["bare_except"]
+    spots = [*_python_spots(modules), *_script_spots(found), *_go_spots(repo, go)]
+    findings = tuple(
+        rubric.penalties[penalty].finding(ERRORS, message, file=path, line=line, effort="small")
+        for penalty, message, path, line in spots
+    )
+    count = len(findings)
+    summary = f"{count} swallowed or over-broad error handler{'s' if count != 1 else ''}"
+    return Assessment(ERRORS, "measured", summary, findings)
+
+
+type Spot = tuple[str, str, str, int]
+"""A handler worth reporting: its penalty, message, file and line."""
+
+
+def _python_spots(modules: list[PythonModule]) -> Iterator[Spot]:
     for module in modules:
         for handler, everything in _handlers(module):
             if _silent(handler, module) and everything:
-                message = (
-                    "An error is caught and silently ignored; handle it, log it or let it rise"
-                )
-                findings.append(
-                    _at(swallowed.finding(ERRORS, message, effort="small"), module, handler)
-                )
+                yield "swallowed_error", SILENT, module.file.path, handler.lineno
             elif handler.type is None and not _reraises(handler):
-                message = "A bare except also catches Ctrl+C and exits; catch Exception instead"
-                findings.append(_at(bare.finding(ERRORS, message, effort="small"), module, handler))
+                yield "bare_except", BARE, module.file.path, handler.lineno
+
+
+def _script_spots(found: list[Script]) -> Iterator[Spot]:
     for script in found:
         for pattern in (_EMPTY_CATCH, _EMPTY_PROMISE_CATCH):
             for match in pattern.finditer(script.code):
                 if match.group(0) == script.text[match.start() : match.end()]:  # no comment inside
-                    message = "An empty catch silently ignores an error; handle it or log it"
-                    findings.append(
-                        swallowed.finding(
-                            ERRORS, message, file=script.file.path,
-                            line=line_of(script.code, match.start()), effort="small",
-                        )
-                    )  # fmt: skip
-    for file in go:
+                    line = line_of(script.code, match.start())
+                    yield "swallowed_error", EMPTY_CATCH, script.file.path, line
+
+
+def _go_spots(repo: Repo, files: list[SourceFile]) -> Iterator[Spot]:
+    for file in files:
         text = repo.read(file.path)
         for match in _EMPTY_GO_CHECK.finditer(text):
-            message = "An empty if err != nil block ignores the error; handle or return it"
-            findings.append(
-                swallowed.finding(
-                    ERRORS, message, file=file.path, line=line_of(text, match.start()),
-                    effort="small",
-                )
-            )  # fmt: skip
-    count = len(findings)
-    summary = f"{count} swallowed or over-broad error handler{'s' if count != 1 else ''}"
-    return Assessment(ERRORS, "measured", summary, tuple(findings))
+            yield "swallowed_error", EMPTY_ERR_CHECK, file.path, line_of(text, match.start())
 
 
 def check_test_quality(repo: Repo) -> Assessment | None:
@@ -134,13 +138,6 @@ def _silent(handler: ast.ExceptHandler, module: PythonModule) -> bool:
 
 def _reraises(handler: ast.ExceptHandler) -> bool:
     return any(isinstance(node, ast.Raise) for node in ast.walk(handler))
-
-
-def _at(finding: Finding, module: PythonModule, handler: ast.ExceptHandler) -> Finding:
-    return Finding(
-        finding.criterion, finding.message, finding.penalty, finding.severity,
-        module.file.path, handler.lineno, finding.effort, finding.cap,
-    )  # fmt: skip
 
 
 def _python_tests(repo: Repo) -> Iterator[tuple[str, str, int, bool]]:

@@ -43,13 +43,20 @@ def build_parser(rubric: Rubric) -> argparse.ArgumentParser:
         "See `appraise scan --help` for its options.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {version(DISTRIBUTION)}")
+    parser.set_defaults(profile=None, limit=QUICK_WINS, run_tests=False)
     commands = parser.add_subparsers(dest="command", metavar="COMMAND")
 
-    def command(name: str, summary: str) -> argparse.ArgumentParser:
+    def command(name: str, summary: str, *, scans: bool = True) -> argparse.ArgumentParser:
         sub = commands.add_parser(name, help=summary, description=f"{summary.capitalize()}.")
         sub.add_argument(
             "--profile", choices=list(rubric.profiles), help="override the detected profile"
         )
+        if scans:
+            sub.add_argument(
+                "--run-tests",
+                action="store_true",
+                help="run the repository's own tests to time them (runs its code)",
+            )
         return sub
 
     scan_command = command("scan", "score one or more repositories (the default command)")
@@ -69,6 +76,9 @@ def build_parser(rubric: Rubric) -> argparse.ArgumentParser:
         description="Score every git repository in a folder and its subfolders, side by side.",
     )
     every.add_argument("path", nargs="?", type=_folder, default=Path(), metavar="PATH", help=HERE)
+    every.add_argument(
+        "--run-tests", action="store_true", help="run each repository's own tests to time them"
+    )
     details = command("details", "show every criterion and finding in one dimension")
     details.add_argument("dimension", help="a dimension, such as security or ai-readiness")
     details.add_argument("path", nargs="?", type=_folder, default=Path(), metavar="PATH", help=HERE)
@@ -77,7 +87,7 @@ def build_parser(rubric: Rubric) -> argparse.ArgumentParser:
     wins.add_argument(
         "--limit", type=_positive, default=10, metavar="N", help="how many to list (default 10)"
     )
-    questions = command("questions", "print the questions for an agent to answer")
+    questions = command("questions", "print the questions for an agent to answer", scans=False)
     questions.add_argument(
         "path", nargs="?", type=_folder, default=Path(), metavar="PATH", help=HERE
     )
@@ -114,11 +124,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 def _scan(args: argparse.Namespace, rubric: Rubric, style: terminal.Style) -> int:
     if args.json:
-        reports = [_report(path, rubric, args.profile) for path in args.paths]
+        reports = [_report(path, rubric, args) for path in args.paths]
         print(json.dumps(reports[0] if len(reports) == 1 else reports, indent=2))
     elif len(args.paths) == 1:
         progress = _progress(rubric, style)
-        reports = [_report(args.paths[0], rubric, args.profile, progress=progress)]
+        reports = [_report(args.paths[0], rubric, args, progress)]
         print(terminal.overview(reports[0], _elapsed(args), style, opened=bool(progress)))
     else:
         reports = _table(args, args.paths, rubric, style)
@@ -133,7 +143,7 @@ def _table(
     if _interactive():
         names = [path.resolve().name for path in paths]
         progress = terminal.TableProgress(names, rubric, style, _write)
-    reports = [_report(path, rubric, args.profile, progress=progress) for path in paths]
+    reports = [_report(path, rubric, args, progress) for path in paths]
     print(terminal.table(reports, _elapsed(args), style, opened=bool(progress)))
     return reports
 
@@ -160,7 +170,6 @@ def _all(args: argparse.Namespace, rubric: Rubric, style: terminal.Style) -> int
     if not repos:
         print(f"appraise: no git repositories in {args.path.resolve()}", file=sys.stderr)
         return 2
-    args.profile = None  # each repository is profiled on its own
     _table(args, repos, rubric, style)
     return 0
 
@@ -193,14 +202,14 @@ def _details(args: argparse.Namespace, rubric: Rubric, style: terminal.Style) ->
         print(f"appraise: choose one dimension: {names}", file=sys.stderr)
         return 2
     progress = _progress(rubric, style)
-    report = _report(args.path, rubric, args.profile, progress=progress)
+    report = _report(args.path, rubric, args, progress)
     print(terminal.details(report, matches[0].id, _elapsed(args), style, opened=bool(progress)))
     return 0
 
 
 def _quick_wins(args: argparse.Namespace, rubric: Rubric, style: terminal.Style) -> int:
     progress = _progress(rubric, style)
-    report = _report(args.path, rubric, args.profile, wins=args.limit, progress=progress)
+    report = _report(args.path, rubric, args, progress)
     print(terminal.quick_wins(report, _elapsed(args), style, opened=bool(progress)))
     return 0
 
@@ -229,16 +238,12 @@ def _install_skill(_args: argparse.Namespace, _rubric: Rubric, _style: terminal.
 
 
 def _report(
-    path: Path,
-    rubric: Rubric,
-    profile: str | None,
-    wins: int = QUICK_WINS,
-    progress: Progress | None = None,
+    path: Path, rubric: Rubric, args: argparse.Namespace, progress: Progress | None = None
 ) -> Report:
     """Scan and score a repository, as the JSON report every output renders."""
-    evidence = scan(path, rubric, profile, progress)
+    evidence = scan(path, rubric, args.profile, progress, run_tests=args.run_tests)
     scores = score(rubric, evidence.summary.profile, evidence.assessments, evidence.not_assessed)
-    return build_report(evidence, scores, rubric, wins)
+    return build_report(evidence, scores, rubric, args.limit)
 
 
 def _progress(rubric: Rubric, style: terminal.Style) -> terminal.ScanProgress | None:

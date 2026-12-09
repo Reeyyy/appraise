@@ -85,14 +85,7 @@ _RUN = re.compile(r"[\w./-]+\.(?:py|sh|js|ts|mjs)\b|\bmake\b|\b(?:npm|pnpm|yarn|
 
 def check_conventions(repo: Repo, rubric: Rubric) -> Assessment | None:
     """Assess each main language's tooling. None when no main language has known tools."""
-    source = [f for f in repo.code if not f.is_test and f.language]
-    total = sum(f.lines for f in source)
-    shares: dict[str, int] = {}
-    for file in source:
-        language = "JavaScript" if file.language == "TypeScript" else file.language or ""
-        if language in TOOLING:
-            shares[language] = shares.get(language, 0) + file.lines
-    main = sorted(lang for lang, lines in shares.items() if lines >= MAIN_SHARE * total)
+    main = _main_languages(repo)
     if not main:
         return None
     enforcing = _enforcing(repo)
@@ -113,6 +106,18 @@ def check_conventions(repo: Repo, rubric: Rubric) -> Assessment | None:
     done = len(main) - len(findings)
     summary = f"Style set and enforced for {done} of {len(main)} main languages"
     return Assessment(CRITERION, "measured", summary, tuple(findings))
+
+
+def _main_languages(repo: Repo) -> list[str]:
+    """Languages with known tools and a fair share of the code; TypeScript counts as JavaScript."""
+    source = [f for f in repo.code if not f.is_test]
+    total = sum(f.lines for f in source)
+    shares: dict[str, int] = {}
+    for file in source:
+        language = "JavaScript" if file.language == "TypeScript" else file.language or ""
+        if language in TOOLING:
+            shares[language] = shares.get(language, 0) + file.lines
+    return sorted(lang for lang, lines in shares.items() if lines >= MAIN_SHARE * total)
 
 
 def _configured(repo: Repo, tooling: Tooling) -> bool:

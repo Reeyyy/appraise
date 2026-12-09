@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from appraise import judge
+from appraise import judge, test_run
 from appraise.cli import DISTRIBUTION, main
 
 COMPLEX = "def tangled(x):\n" + "".join(
@@ -329,3 +329,29 @@ def test_at_a_terminal_each_repository_in_a_table_gets_a_progress_line(
     assert second.endswith("[100%]")
     assert header.split()[0] == "repository"
     assert len(opening) == len(first) == len(header)
+
+
+@pytest.mark.usefixtures("project")
+@pytest.mark.parametrize("command", [["--run-tests", "--json"], ["details", "ai", "--run-tests"]])
+def test_run_tests_times_the_repositorys_own_suite(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, command: list[str]
+) -> None:
+    ran: list[object] = []
+
+    def run(*args: object) -> tuple[int, str]:
+        ran.append(args)
+        return 0, "1 passed"
+
+    monkeypatch.setattr(test_run, "_run", run)
+
+    assert main(command) == 0
+
+    assert len(ran) == 1
+    assert "Python tests took " in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("project")
+def test_tests_only_run_when_asked(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(test_run, "_run", lambda *_: pytest.fail("tests ran unasked"))
+
+    assert main(["--json"]) == 0

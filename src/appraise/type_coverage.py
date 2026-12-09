@@ -37,16 +37,10 @@ def check_type_coverage(repo: Repo) -> Assessment | None:
     if not known or known < sum(f.lines for f in source) - known:
         return None
 
-    findings = list(_python_findings(repo, python, known))
-    checked_js = any(
-        _CHECK_JS.search(repo.read(p)) for p in repo.named("tsconfig.json", "jsconfig.json")
-    )
-    for file in javascript:
-        if checked_js or repo.read(file.path).lstrip().startswith("// @ts-check"):
-            continue
-        message = "JavaScript without types; TypeScript, or JSDoc with checkJs, lets tools check it"
-        penalty = 100 * file.lines / known
-        findings.append(Finding(CRITERION, message, penalty, "medium", file.path, effort="large"))
+    findings = [
+        *_python_findings(repo, python, known),
+        *_script_findings(repo, javascript, known),
+    ]
     coverage = max(0.0, 1 - sum(f.penalty for f in findings) / 100)
     return Assessment(
         CRITERION, "measured", f"{coverage:.0%} of the code is typed", tuple(findings)
@@ -67,6 +61,20 @@ def _python_findings(repo: Repo, files: list[SourceFile], known: int) -> Iterato
             penalty = 100 * share * missing / slots
             effort: Effort = "small" if missing < MANY_HINTS else "medium"
             yield Finding(CRITERION, message, penalty, "medium", path, effort=effort)
+
+
+def _script_findings(repo: Repo, files: list[SourceFile], known: int) -> Iterator[Finding]:
+    """A finding for each JavaScript file no type checker reads, costing its share of the code."""
+    configs = repo.named("tsconfig.json", "jsconfig.json")
+    if any(_CHECK_JS.search(repo.read(path)) for path in configs):
+        return
+    for file in files:
+        if not repo.read(file.path).lstrip().startswith("// @ts-check"):
+            message = (
+                "JavaScript without types; TypeScript, or JSDoc with checkJs, lets tools check it"
+            )
+            penalty = 100 * file.lines / known
+            yield Finding(CRITERION, message, penalty, "medium", file.path, effort="large")
 
 
 def _hints(tree: ast.Module) -> tuple[int, int]:

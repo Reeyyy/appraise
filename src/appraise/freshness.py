@@ -159,21 +159,28 @@ def _unique(dependencies: Iterator[Dependency]) -> Iterator[Dependency]:
 
 def direct_dependencies(repo: Repo) -> Iterator[Dependency]:
     """Every dependency the repository's manifests name directly, with the version in use."""
-    for path in repo.named("pyproject.toml"):
-        locked = _locked_toml(repo, path, ("uv.lock", "poetry.lock"))
-        for name, spec in _pyproject(repo.read(path)):
-            yield Dependency("pypi", name, locked.get(_pep503(name)) or _lowest(spec), path)
-    for path in repo.named("requirements.txt"):
-        for line in repo.read(path).splitlines():
-            match = _REQUIREMENT.match(line)
-            if match:
-                yield Dependency("pypi", match.group(1), _lowest(match.group(2)), path)
+    yield from _python_dependencies(repo)
     for path in repo.named("package.json"):
         yield from _package_json(repo, path)
     for path in repo.named("Cargo.toml"):
         locked = _locked_toml(repo, path, ("Cargo.lock",))
         for name, spec in _cargo(repo.read(path)):
             yield Dependency("cargo", name, locked.get(name) or _lowest(spec), path)
+    yield from _go_dependencies(repo)
+
+
+def _python_dependencies(repo: Repo) -> Iterator[Dependency]:
+    for path in repo.named("pyproject.toml"):
+        locked = _locked_toml(repo, path, ("uv.lock", "poetry.lock"))
+        for name, spec in _pyproject(repo.read(path)):
+            yield Dependency("pypi", name, locked.get(_pep503(name)) or _lowest(spec), path)
+    for path in repo.named("requirements.txt"):
+        for line in repo.read(path).splitlines():
+            if match := _REQUIREMENT.match(line):
+                yield Dependency("pypi", match.group(1), _lowest(match.group(2)), path)
+
+
+def _go_dependencies(repo: Repo) -> Iterator[Dependency]:
     for path in repo.named("go.mod"):
         for line in repo.read(path).splitlines():
             match = _GO_REQUIRE.match(line)
