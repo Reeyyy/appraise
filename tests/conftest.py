@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from appraise import tools
+from appraise import freshness, tools
 from appraise.inventory import Repo, load_repo
 from appraise.model import Assessment, Evidence, Finding, NotAssessed, Summary
 from appraise.report import build_report
@@ -14,13 +14,17 @@ from appraise.scoring import score
 
 @pytest.fixture(autouse=True)
 def no_downloads(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Tests never download tools: each one that runs a tool fakes it."""
+    """Tests never download tools or ask deps.dev: each one that does fakes it."""
 
     def locate(tool: tools.Tool) -> Path:
         message = f"{tool.name} couldn't be downloaded (tests run offline)"
         raise tools.ToolMissingError(message)
 
+    def offline(*_: object) -> None:
+        raise OSError
+
     monkeypatch.setattr(tools, "locate", locate)
+    monkeypatch.setattr(freshness, "fetch_latest", offline)
 
 
 @pytest.fixture

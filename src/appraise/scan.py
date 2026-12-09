@@ -8,9 +8,13 @@ from datetime import date
 from pathlib import Path
 from typing import Protocol
 
-from appraise import judge, practices
+from appraise import habits, judge, practices, structure
 from appraise.code_scan import CRITERIA as CODE_CRITERIA
 from appraise.code_scan import check_code
+from appraise.conventions import CRITERION as CONVENTIONS
+from appraise.conventions import check_conventions
+from appraise.freshness import CRITERION as FRESHNESS
+from appraise.freshness import check_freshness
 from appraise.history import History, load_history
 from appraise.inventory import Repo, load_repo
 from appraise.metrics import check_metrics, unmeasured_languages
@@ -19,6 +23,8 @@ from appraise.modernity import check_runtimes
 from appraise.profile import detect
 from appraise.rubric import Rubric
 from appraise.scanners import scan_secrets, scan_vulnerabilities
+from appraise.type_coverage import CRITERION as TYPES
+from appraise.type_coverage import check_type_coverage
 
 type Outcome = Assessment | NotAssessed | None
 
@@ -29,6 +35,7 @@ class Context:
 
     repo: Repo
     rubric: Rubric
+    profile: str
     changes: Mapping[str, int]
     """Commits touching each file recently, for hotspots; empty without history."""
     today: date
@@ -66,6 +73,16 @@ CHECKS: tuple[Check, ...] = (
     Check(("modernity.runtime_support",), lambda c: [check_runtimes(c.repo, c.rubric, c.today)]),
     Check(("ai_readiness.documentation",), lambda c: [practices.documentation(c.repo, c.rubric)]),
     Check(("ai_readiness.context_size",), lambda c: [practices.context_size(c.repo, c.rubric)]),
+    Check((FRESHNESS,), lambda c: [check_freshness(c.repo)]),
+    Check((structure.COUPLING,), lambda c: [structure.check_coupling(c.repo, c.rubric)]),
+    Check(
+        (structure.DEAD_CODE,),
+        lambda c: [structure.check_dead_code(c.repo, c.rubric, c.profile)],
+    ),
+    Check((habits.ERRORS,), lambda c: [habits.check_error_handling(c.repo, c.rubric)]),
+    Check((habits.TESTS,), lambda c: [habits.check_test_quality(c.repo)]),
+    Check((TYPES,), lambda c: [check_type_coverage(c.repo)]),
+    Check((CONVENTIONS,), lambda c: [check_conventions(c.repo, c.rubric)]),
 )
 """Every measuring check, in no particular order: they run side by side."""
 
@@ -99,7 +116,7 @@ def scan(
     applicable = _applicable(rubric, profile)
     progress.start(summary, applicable)
 
-    context = Context(repo, rubric, history.changes if history else {}, date.today())
+    context = Context(repo, rubric, profile, history.changes if history else {}, date.today())
     measured, failed = _measure(context, set(applicable), progress)
     asked = [r for r, _, _ in judge.questions(rubric, profile) if r not in measured]
     judged, notes = judge.load_answers(repo, rubric, summary.commit, set(asked))

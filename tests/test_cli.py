@@ -132,7 +132,7 @@ def test_details_lists_findings(capsys: pytest.CaptureFixture[str]) -> None:
 
     out = capsys.readouterr().out
     assert "tangled() has complexity 21  shop.py:1" in out
-    assert "not assessed" in out
+    assert "assessed" not in out.splitlines()[-1]  # every criterion is measured
 
 
 @pytest.mark.usefixtures("project")

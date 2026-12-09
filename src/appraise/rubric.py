@@ -35,6 +35,12 @@ PENALTIES = frozenset(
         "runtime_end_of_life",
         "runtime_minimum_end_of_life",
         "runtime_end_of_life_soon",
+        "import_cycle",
+        "dead_code",
+        "swallowed_error",
+        "bare_except",
+        "no_linter",
+        "lint_not_enforced",
     }
 )
 """The kinds of measured finding the checks price from the rubric."""

@@ -33,7 +33,7 @@ def change(data: dict[str, Any], path: tuple[str | int, ...], value: object) -> 
 def test_default_rubric_loads() -> None:
     rubric = load_rubric()
 
-    assert rubric.version == 3
+    assert rubric.version == 4
     assert [dimension.id for dimension in rubric.dimensions] == [
         "security",
         "maintainability",
@@ -128,9 +128,9 @@ def test_band_for_rejects_scores_out_of_range(score: int) -> None:
 def test_loads_a_rubric_from_a_path(tmp_path: Path) -> None:
     text = files("appraise").joinpath("rubric.toml").read_text(encoding="utf-8")
     path = tmp_path / "rubric.toml"
-    path.write_text(text.replace("version = 3", "version = 4"), encoding="utf-8")
+    path.write_text(text.replace("version = 4", "version = 5"), encoding="utf-8")
 
-    assert load_rubric(path).version == 4
+    assert load_rubric(path).version == 5
 
 
 def test_invalid_toml_is_reported(tmp_path: Path) -> None:
