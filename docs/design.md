@@ -32,6 +32,8 @@ The summary line gives the repository's name, main language, framework and profi
 shop · Python · FastAPI web service · 42k lines · 3 yrs old · 4 contributors · active this week
 ```
 
+Commits that share an author email or name are one contributor, after the repository's `.mailmap`, so someone who commits from a work and a personal address counts once.
+
 While a person watches at a terminal, a progress line per dimension comes first, as pytest shows each test file: a mark per criterion as it's settled, `.` when it was assessed and `s` when it was skipped, and how far through the whole scan it is at the right edge. Checks run side by side, so a mark waits for every criterion before it in rubric order, and a slow check holds its line. Piped output and `--json` show no progress.
 
 ```
