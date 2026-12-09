@@ -8,7 +8,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
-from appraise.inventory import Repo
+from appraise.inventory import Repo, is_aside
 
 MANIFESTS = (
     "pyproject.toml", "setup.py", "requirements.txt", "package.json", "go.mod", "Cargo.toml",
@@ -53,8 +53,6 @@ _ENTRY_POINTS = re.compile(
 )
 MAINS = {"main.go", "main.rs"}
 """Entry points whose code shows a command-line tool."""
-_ASIDE = re.compile(r"(^|/)(examples?|samples?|fixtures?|tests?|testdata|docs?)/")
-"""Folders whose manifests describe a demo or a test case, not the repository itself."""
 _DEPENDENCY = r"""(?:^\s*|(?<=["'>])|(?<=require )){}(?=["'<>=~!;\[]|\s*[=<>~!]|\s+v\d|\s*$)"""
 """A name where a manifest lists a dependency: quoted, or followed by a version."""
 _LIBRARY = re.compile(r"^\[project\]|^\[lib\]|\"(main|exports)\"\s*:|^module ", re.M)
@@ -75,9 +73,7 @@ def detect(repo: Repo) -> Detected:
         lines[file.language] += file.lines
     language = max(lines, key=lines.__getitem__, default=None)
 
-    manifests = {
-        path: repo.read(path) for path in repo.named(*MANIFESTS) if not _ASIDE.search(path)
-    }
+    manifests = {path: repo.read(path) for path in repo.named(*MANIFESTS) if not is_aside(path)}
     if found := _framework("\n".join(manifests.values()).lower()):
         framework, profile = found
         return Detected(profile, language, framework)

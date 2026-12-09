@@ -14,7 +14,13 @@ from appraise.rubric import load_rubric
 type MakeRepo = Callable[[Mapping[str, str]], Repo]
 
 RUBRIC = load_rubric()
-CODE = {"app.py": "x = 1\n", "web.ts": "x\n", "tests/test_app.py": "x = 1\n"}
+CODE = {
+    "app.py": "x = 1\n",
+    "web.ts": "x\n",
+    "tests/test_app.py": "x = 1\n",
+    "examples/app.py": "x = 1\n",
+    "docs/conf.py": "x = 1\n",
+}
 
 
 def result(
@@ -125,9 +131,10 @@ def test_findings_are_sorted_into_the_three_criteria(
 @pytest.mark.parametrize(
     "noise",
     [result(category="best-practice"), result(confidence="LOW"), result(subcategory=["audit"]),
-     result(subcategory=None), result("tests/test_app.py"), result("vendor/lib.py")],
+     result(subcategory=None), result("tests/test_app.py"), result("vendor/lib.py"),
+     result("examples/app.py"), result("docs/conf.py")],
 )  # fmt: skip
-def test_hints_tests_and_files_outside_the_repository_are_ignored(
+def test_hints_tests_examples_docs_and_files_outside_the_repository_are_ignored(
     make_repo: MakeRepo,
     opengrep: list[list[str]],
     monkeypatch: pytest.MonkeyPatch,

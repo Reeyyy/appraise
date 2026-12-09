@@ -4,6 +4,9 @@ Appraise downloads both itself (see tools.py). When one can't be had, its
 criterion is not assessed and the reason says why. Secret values are redacted by
 gitleaks itself and never read here: a finding names only the kind of secret,
 its file and line.
+
+A secret in tests, examples or docs is most likely a sample, so it costs little and caps
+nothing; dependencies those folders declare aren't the repository's own.
 """
 
 import json
@@ -14,8 +17,8 @@ from pathlib import Path
 from typing import Any
 
 from appraise import tools
-from appraise.inventory import Repo
-from appraise.model import Assessment, NotAssessed, Severity
+from appraise.inventory import Repo, is_aside
+from appraise.model import Assessment, Finding, NotAssessed, Severity
 from appraise.rubric import Rubric
 
 TIMEOUT_SECONDS = 600
@@ -29,6 +32,9 @@ CVSS_SEVERITIES: tuple[tuple[float, Severity], ...] = (
     (0.0, "low"),
 )
 """The lowest CVSS score for each severity. Without a score, a vulnerability counts as medium."""
+SAMPLE = "in tests, examples or docs; make sure it's only a sample"
+LISTED_IDS = 3
+"""How many of a package's vulnerabilities a finding names."""
 
 
 class ScannerError(Exception):
@@ -66,37 +72,48 @@ def _scanner(
 
 
 def check_secrets(repo: Repo, rubric: Rubric, gitleaks: Path) -> Assessment:
-    """Secrets in the current files, and secrets left only in git history."""
+    """Secrets in the current files, secrets left only in git history, and likely samples."""
     criterion = "security.secrets"
-    findings = []
+    in_code: list[Finding] = []
+    in_history: list[Finding] = []
+    samples: list[Finding] = []
     seen = set()
     for leak in _gitleaks(repo, gitleaks, "dir"):
         path = _relative(repo.root, leak["File"])
         if path not in repo.paths:
             continue  # ignored or vendored, so never committed
         seen.add(_identity(path, leak))
+        if is_aside(path):
+            samples.append(_sample(rubric, criterion, path, leak))
+            continue
         message = f"{leak['Description']} in current code; remove it and rotate it"
-        findings.append(
+        in_code.append(
             rubric.penalties["secret_in_code"].finding(
                 criterion, message, file=path, line=leak["StartLine"], effort="small"
             )
         )
-    in_code = len(findings)
     # History is read only for a whole repository: in a subfolder, gitleaks would read every
     # folder's history, with paths that don't match this folder's.
     whole = repo.is_git and (repo.root / ".git").exists()
     for leak in _gitleaks(repo, gitleaks, "git") if whole else []:
         path = _relative(repo.root, leak["File"])
-        if (key := _identity(path, leak)) not in seen:
-            seen.add(key)
-            message = f"{leak['Description']} in git history; rotate it"
-            findings.append(
-                rubric.penalties["secret_in_history"].finding(
-                    criterion, message, file=path, line=leak["StartLine"]
-                )
+        if (key := _identity(path, leak)) in seen:
+            continue
+        seen.add(key)
+        if is_aside(path):
+            samples.append(_sample(rubric, criterion, path, leak))
+            continue
+        message = f"{leak['Description']} in git history; rotate it"
+        in_history.append(
+            rubric.penalties["secret_in_history"].finding(
+                criterion, message, file=path, line=leak["StartLine"]
             )
-    summary = f"Secrets in current code: {in_code}; only in history: {len(findings) - in_code}"
-    return Assessment(criterion, "measured", summary, tuple(findings))
+        )
+    summary = (
+        f"Secrets in current code: {len(in_code)}; only in history: {len(in_history)}; "
+        f"likely samples: {len(samples)}"
+    )
+    return Assessment(criterion, "measured", summary, (*in_code, *in_history, *samples))
 
 
 def check_vulnerabilities(repo: Repo, rubric: Rubric, osv_scanner: Path) -> Assessment | None:
@@ -109,23 +126,52 @@ def check_vulnerabilities(repo: Repo, rubric: Rubric, osv_scanner: Path) -> Asse
     )
     if scanned.returncode == NOTHING_TO_SCAN:
         return None
-    findings, packages = [], 0
+    findings, packages, known = [], 0, 0
     for result in json.loads(scanned.stdout).get("results") or []:
         source = _relative(repo.root, result["source"]["path"])
+        if is_aside(source):
+            continue
         for package in result.get("packages") or []:
-            packages += bool(package.get("groups"))  # osv-scanner lists vulnerable packages
-            name = f"{package['package']['name']} {package['package'].get('version', '')}".strip()
-            for group in package.get("groups") or []:
-                severity = _severity(group.get("max_severity", ""))
-                penalty = rubric.severity_penalty(severity)
-                if severity == "critical":
-                    penalty = replace(penalty, cap="critical_vulnerability")
-                message = (
-                    f"{name} has a {severity} vulnerability ({', '.join(group['ids'])}); upgrade it"
-                )
-                findings.append(penalty.finding(criterion, message, file=source, effort="small"))
-    summary = f"Vulnerable packages: {packages}; known vulnerabilities: {len(findings)}"
+            if groups := package.get("groups") or []:  # osv-scanner lists vulnerable packages
+                packages += 1
+                known += len(groups)
+                findings.append(_vulnerable(rubric, criterion, source, package["package"], groups))
+    summary = f"Vulnerable packages: {packages}; known vulnerabilities: {known}"
     return Assessment(criterion, "measured", summary, tuple(findings))
+
+
+def _sample(rubric: Rubric, criterion: str, path: str, leak: dict[str, Any]) -> Finding:
+    message = f"{leak['Description']} {SAMPLE}"
+    return rubric.penalties["sample_secret"].finding(
+        criterion, message, file=path, line=leak["StartLine"], effort="small"
+    )
+
+
+def _vulnerable(
+    rubric: Rubric,
+    criterion: str,
+    source: str,
+    package: dict[str, Any],
+    groups: list[dict[str, Any]],
+) -> Finding:
+    """One finding per package: a single upgrade fixes all its vulnerabilities."""
+    name = f"{package['name']} {package.get('version', '')}".strip()
+    severities = [_severity(group.get("max_severity", "")) for group in groups]
+    severity = min(severities, key=[name for _, name in CVSS_SEVERITIES].index)
+    penalty = rubric.severity_penalty(severity)
+    if severity == "critical":
+        penalty = replace(penalty, cap="critical_vulnerability")
+    ids = [group["ids"][0] for group in groups]
+    named = ", ".join(ids[:LISTED_IDS]) + (
+        f" and {len(ids) - LISTED_IDS} more" if len(ids) > LISTED_IDS else ""
+    )
+    if len(groups) == 1:
+        found = f"a {severity} vulnerability ({', '.join(groups[0]['ids'])})"
+    else:
+        found = f"{len(groups)} vulnerabilities, the worst {severity} ({named})"
+    return penalty.finding(
+        criterion, f"{name} has {found}; upgrade it", file=source, effort="small"
+    )
 
 
 def _gitleaks(repo: Repo, gitleaks: Path, mode: str) -> list[dict[str, Any]]:

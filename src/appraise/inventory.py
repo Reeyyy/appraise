@@ -46,6 +46,19 @@ _TEST_PATH = re.compile(
     r"|(^|/)test_[^/]+\.py$|_test\.(py|go)$|\.(test|spec)\.[jt]sx?$|Tests?\.(java|cs|kt)$"
 )
 
+_ASIDE_PATH = re.compile(
+    r"(^|/)(tests?|__tests__|specs?|testing|testdata|fixtures?|examples?|samples?|docs?)/"
+)
+
+
+def is_aside(path: str) -> bool:
+    """Whether a path is a test, or in a folder of tests, fixtures, examples or docs.
+
+    What's there demonstrates or checks the code rather than shipping with it, so a sample key or
+    an example app's shortcuts there aren't the repository's own risks.
+    """
+    return bool(_ASIDE_PATH.search(path) or _TEST_PATH.search(path))
+
 
 @dataclass(frozen=True)
 class SourceFile:
