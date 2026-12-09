@@ -4,7 +4,7 @@
 
 Appraise scores a codebase from 0 to 100 on six things: security, maintainability, reliability, fit for purpose, modernity and AI readiness. Every point it takes off comes from a specific finding, with the file and line wherever there is one, and it tells you which fixes would raise the score most.
 
-![Appraise scoring its own code: overall 99, with three small quick wins](docs/appraise.svg)
+![Appraise scoring its own code: progress lines for each dimension, then 100 in all six](docs/appraise.svg)
 
 That's Appraise on its own code, with an agent's answers to its questions. On a repository with no answers yet, Fit for purpose shows as not assessed.
 
