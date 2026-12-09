@@ -43,16 +43,16 @@ Scores of 80 and above are green, 60 to 79 yellow, 40 to 59 amber and below 40 r
 
 ## On well-known repositories
 
-Four popular projects, scored side by side with `appraise express requests flask juice-shop`:
+Four popular projects, scored side by side with `appraise express requests flask juice-shop`, after Claude Code answered each one's questions:
 
-![Appraise comparing Express, Requests, Flask and OWASP Juice Shop: overall 85, 84, 76 and 67](docs/examples.svg)
+![Appraise comparing Express, Requests, Flask and OWASP Juice Shop: overall 89, 87, 80 and 72](docs/examples.svg)
 
-- **[Express](https://github.com/expressjs/express)** (85) is clean, well tested and has almost nothing to fix. It loses points on AI readiness: plain JavaScript with no types, and no instructions file for agents.
-- **[Requests](https://github.com/psf/requests)** (84) is solid throughout. Security drops to 70 for key-like strings in code it vendored years ago, still in its history, and a few of its dependencies are pinned several major versions behind.
-- **[Flask](https://github.com/pallets/flask)** (76) is well built, but its lockfile pins versions of its development tools with known critical vulnerabilities, which holds Security at 40 until they're upgraded.
-- **[OWASP Juice Shop](https://github.com/juice-shop/juice-shop)** (67) is insecure on purpose, for security training. It still tests well, yet Security falls to 17: SQL injection, secrets in the code, and 54 vulnerable packages.
+- **[Express](https://github.com/expressjs/express)** (89) is clean, well tested and does exactly what its README says. It loses points on AI readiness: plain JavaScript with no types, and no instructions file for agents.
+- **[Requests](https://github.com/psf/requests)** (87) is solid throughout. Security drops to 70 for key-like strings in code it vendored years ago, still in its history, and a few of its dependencies are pinned several major versions behind.
+- **[Flask](https://github.com/pallets/flask)** (80) is well built and fully fit for purpose, but its lockfile pins versions of its development tools with known critical vulnerabilities, which holds Security at 40 until they're upgraded.
+- **[OWASP Juice Shop](https://github.com/juice-shop/juice-shop)** (72) is insecure on purpose, for security training. It tests well and does what it promises, yet Security falls to 15: SQL injection, secrets in the code, 54 vulnerable packages, and routes such as editing any product that anyone can call.
 
-Fit for purpose shows `--` because it needs an agent's answers. Scanned on 9 December 2026, at Express 43fca52, Requests 76dfda3, Flask 49943b5 and Juice Shop 9fdb1f8.
+Scanned on 9 December 2026, at Express 43fca52, Requests 76dfda3, Flask 49943b5 and Juice Shop 9fdb1f8.
 
 ## What it checks
 
