@@ -44,7 +44,7 @@ uv run --isolated --python 3.12 pytest --quiet      # tests on the oldest suppor
 uv run appraise --fail-under 85                     # Appraise scores itself
 ```
 
-Run `uv run ruff format` to fix formatting. CI runs the same script on Linux, Windows and macOS for every pull request ([.github/workflows/check.yml](.github/workflows/check.yml)); keep its actions pinned to a commit.
+Run `uv run ruff format` to fix formatting. CI runs the same script on Linux and Windows for every pull request ([.github/workflows/check.yml](.github/workflows/check.yml)); keep its actions pinned to a commit.
 
 ## Principles
 
