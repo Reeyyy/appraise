@@ -7,7 +7,7 @@ the commit it was made for, and every finding must cite a real file and line.
 """
 
 import json
-from collections.abc import Iterable, Mapping, Set
+from collections.abc import Collection, Iterable, Mapping, Set
 from typing import Any, get_args
 
 from appraise.inventory import Repo
@@ -94,11 +94,11 @@ Look through the code for each question, then write what you find to
   "commit": {commit},
   "answers": [
     {{
-      "criterion": "security.injection",
+      "criterion": "security.access_control",
       "summary": "One line on what you checked and what you found",
       "findings": [
-        {{"message": "User input reaches a SQL query", "severity": "high",
-         "file": "src/db.py", "line": 42, "effort": "small"}}
+        {{"message": "Deleting an order needs no login", "severity": "high",
+         "file": "src/routes/orders.py", "line": 42, "effort": "small"}}
       ]
     }}
   ]
@@ -117,9 +117,14 @@ Questions:
 """
 
 
-def questions(rubric: Rubric, profile_id: str) -> list[tuple[str, str, str]]:
-    """The criterion, its name and its question, for each judged criterion that applies."""
-    skipped = rubric.profiles[profile_id].not_applicable
+def questions(
+    rubric: Rubric, profile_id: str, measured: Collection[str] = ()
+) -> list[tuple[str, str, str]]:
+    """The criterion, its name and its question, for each judged criterion that applies.
+
+    A criterion Appraise measured needs no judgement, so it isn't asked.
+    """
+    skipped = {*rubric.profiles[profile_id].not_applicable, *measured}
     return [
         (reference, criterion.name, QUESTIONS[reference])
         for dimension in rubric.dimensions
@@ -128,9 +133,15 @@ def questions(rubric: Rubric, profile_id: str) -> list[tuple[str, str, str]]:
     ]
 
 
-def render_questions(repo: Repo, rubric: Rubric, profile_id: str, commit: str | None) -> str:
+def render_questions(
+    repo: Repo,
+    rubric: Rubric,
+    profile_id: str,
+    commit: str | None,
+    measured: Collection[str] = (),
+) -> str:
     """The questions as instructions an agent can follow."""
-    asked = questions(rubric, profile_id)
+    asked = questions(rubric, profile_id, measured)
     text = INSTRUCTIONS.format(
         count=len(asked), name=repo.root.name, answers=ANSWERS, commit=json.dumps(commit)
     )

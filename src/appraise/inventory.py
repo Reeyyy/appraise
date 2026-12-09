@@ -15,6 +15,9 @@ from pathlib import Path, PurePosixPath
 MAX_FILE_BYTES = 2_000_000
 """Larger files are almost always data or build output, not code."""
 
+MINIFIED_LINE = 200
+"""Code whose lines average more characters than this is minified or bundled, not written."""
+
 LANGUAGES = {
     ".c": "C", ".h": "C", ".cc": "C++", ".cpp": "C++", ".cxx": "C++", ".hpp": "C++",
     ".cs": "C#", ".dart": "Dart", ".erl": "Erlang", ".ex": "Elixir", ".exs": "Elixir",
@@ -152,9 +155,12 @@ def _inspect(root: Path, path: str) -> SourceFile | None:
         return None
     text = data.decode("utf-8", errors="replace")
     language = LANGUAGES.get(pure.suffix.lower())
-    if language and _GENERATED_MARKER.search("\n".join(text.splitlines()[:5])):
+    lines = text.splitlines()
+    if language and (
+        _GENERATED_MARKER.search("\n".join(lines[:5])) or len(text) > MINIFIED_LINE * len(lines)
+    ):
         return None
-    return SourceFile(path, language, len(text.splitlines()), bool(_TEST_PATH.search(path)))
+    return SourceFile(path, language, len(lines), bool(_TEST_PATH.search(path)))
 
 
 def _stat(path: Path) -> os.stat_result | None:

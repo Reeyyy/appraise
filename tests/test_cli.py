@@ -2,13 +2,14 @@ import io
 import json
 import runpy
 import subprocess
+import sys
 from collections.abc import Iterator
 from importlib.metadata import version
 from pathlib import Path
 
 import pytest
 
-from appraise import judge
+from appraise import judge, test_run
 from appraise.cli import DISTRIBUTION, main
 
 COMPLEX = "def tangled(x):\n" + "".join(
@@ -19,7 +20,6 @@ COMPLEX = "def tangled(x):\n" + "".join(
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A small git repository, scanned without external scanners."""
-    monkeypatch.setattr("shutil.which", lambda _: None)
     monkeypatch.chdir(tmp_path)
     (tmp_path / "README.md").write_text("# Shop\n", encoding="utf-8")
     (tmp_path / "shop.py").write_text(COMPLEX, encoding="utf-8")
@@ -61,8 +61,9 @@ def test_no_arguments_scans_the_current_folder(
     assert lines[1].startswith(f"{project.name} · Python · ")
     assert any(line.startswith("Maintainability ....") for line in lines)
     assert "quick wins" in lines[lines.index("") + 8]
-    assert "Secrets in code or history not assessed: gitleaks is not installed. " in "\n".join(
-        lines
+    assert (
+        "Secrets in code or history not assessed: gitleaks couldn't be downloaded "
+        "(tests run offline). Connect to the internet, or install gitleaks" in "\n".join(lines)
     )
     assert lines[-1].strip("= ").startswith("overall ")
     assert len(lines[-1]) <= len(lines[0])
@@ -131,7 +132,7 @@ def test_details_lists_findings(capsys: pytest.CaptureFixture[str]) -> None:
 
     out = capsys.readouterr().out
     assert "tangled() has complexity 21  shop.py:1" in out
-    assert "not assessed" in out
+    assert "assessed" not in out.splitlines()[-1]  # every criterion is measured
 
 
 @pytest.mark.usefixtures("project")
@@ -156,7 +157,11 @@ def test_questions_prepare_the_answers_folder(
 ) -> None:
     assert main(["questions"]) == 0
 
-    assert "Appraise needs your judgement" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "Appraise needs your judgement" in out
+    assert "\nsecurity.access_control  (Access control)" in out
+    assert "maintainability.dead_code" not in out  # measured, so not asked
+    assert "security.injection  (" in out  # unmeasured here: opengrep is offline in tests
     assert (project / ".appraise" / ".gitignore").read_text(encoding="utf-8") == "*\n"
     assert not (project / judge.ANSWERS).exists()
 
@@ -281,3 +286,76 @@ def test_an_ambiguous_dimension_names_the_candidates(
     assert main(["details", "m", str(project)]) == 2
 
     assert "choose one dimension: maintainability, modernity" in capsys.readouterr().err
+
+
+def at_a_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Send output to a person at a terminal, without colour so lines read plainly.
+
+    Call it in the test itself: only there is sys.stdout the stream capsys reads.
+    """
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setenv("NO_COLOR", "1")
+
+
+@pytest.mark.parametrize("command", [[], ["details", "security"], ["quick-wins"]])
+def test_at_a_terminal_progress_shows_while_scanning_then_the_report(
+    project: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    command: list[str],
+) -> None:
+    at_a_terminal(monkeypatch)
+
+    assert main(command) == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    assert [line for line in lines if "= appraise =" in line] == [lines[0]]
+    assert lines[1].startswith(f"{project.name} · Python · ")
+    rows = [line for line in lines if line.endswith("%]")]
+    assert [row.split()[0] for row in rows] == ["Security", "Maintainability", "Reliability",
+                                               "Fit", "Modernity", "AI"]  # fmt: skip
+    assert rows[-1].endswith("[100%]")
+    assert all(len(row) == len(lines[0]) for row in rows)
+    assert lines[lines.index(rows[-1]) + 1] == ""
+    assert sum(line.startswith(f"{project.name} · ") for line in lines) == 1
+
+
+def test_at_a_terminal_each_repository_in_a_table_gets_a_progress_line(
+    project: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    at_a_terminal(monkeypatch)
+
+    assert main([".", str(project)]) == 0
+
+    opening, first, second, header, *_ = capsys.readouterr().out.splitlines()
+    assert first.startswith(f"{project.name} ")
+    assert first.endswith("[ 50%]")
+    assert second.endswith("[100%]")
+    assert header.split()[0] == "repository"
+    assert len(opening) == len(first) == len(header)
+
+
+@pytest.mark.usefixtures("project")
+@pytest.mark.parametrize("command", [["--run-tests", "--json"], ["details", "ai", "--run-tests"]])
+def test_run_tests_times_the_repositorys_own_suite(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, command: list[str]
+) -> None:
+    ran: list[object] = []
+
+    def run(*args: object) -> tuple[int, str]:
+        ran.append(args)
+        return 0, "1 passed"
+
+    monkeypatch.setattr(test_run, "_run", run)
+
+    assert main(command) == 0
+
+    assert len(ran) == 1
+    assert "Python tests took " in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("project")
+def test_tests_only_run_when_asked(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(test_run, "_run", lambda *_: pytest.fail("tests ran unasked"))
+
+    assert main(["--json"]) == 0

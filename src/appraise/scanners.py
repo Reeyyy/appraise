@@ -1,18 +1,19 @@
 """Security checks by established scanners: gitleaks for secrets, osv-scanner for vulnerabilities.
 
-Both are optional. When one is missing its criterion is not assessed, and the
-reason says how to install it. Secret values are redacted by gitleaks itself and
-never read here: a finding names only the kind of secret, its file and line.
+Appraise downloads both itself (see tools.py). When one can't be had, its
+criterion is not assessed and the reason says why. Secret values are redacted by
+gitleaks itself and never read here: a finding names only the kind of secret,
+its file and line.
 """
 
 import json
-import shutil
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from appraise import tools
 from appraise.inventory import Repo
 from appraise.model import Assessment, NotAssessed, Severity
 from appraise.rubric import Rubric
@@ -34,48 +35,42 @@ class ScannerError(Exception):
     """A scanner failed to run or returned something unreadable."""
 
 
-def check_scanners(repo: Repo, rubric: Rubric) -> tuple[list[Assessment], list[NotAssessed]]:
-    """Run whichever scanners are installed. Returns assessments and what they couldn't assess."""
-    assessments, not_assessed = [], []
-    for tool, criterion, check, install in (
-        (
-            "gitleaks",
-            "security.secrets",
-            check_secrets,
-            "winget install Gitleaks.Gitleaks, or brew install gitleaks",
-        ),
-        (
-            "osv-scanner",
-            "security.vulnerable_dependencies",
-            check_vulnerabilities,
-            "winget install Google.OSVScanner, or brew install osv-scanner",
-        ),
-    ):
-        if shutil.which(tool) is None:
-            fix = f"Install it with: {install}"
-            not_assessed.append(NotAssessed(criterion, f"{tool} is not installed", fix))
-            continue
-        try:
-            assessment = check(repo, rubric)
-        except ScannerError as error:
-            not_assessed.append(NotAssessed(criterion, f"{tool} failed: {error}"))
-            continue
-        except (ValueError, KeyError, TypeError, AttributeError):
-            not_assessed.append(
-                NotAssessed(criterion, f"{tool} gave output Appraise couldn't read")
-            )
-            continue
-        if assessment:
-            assessments.append(assessment)
-    return assessments, not_assessed
+type Check = Callable[[Repo, Rubric, Path], Assessment | None]
 
 
-def check_secrets(repo: Repo, rubric: Rubric) -> Assessment:
+def scan_secrets(repo: Repo, rubric: Rubric) -> Assessment | NotAssessed | None:
+    """Secrets in the code and its history, or why gitleaks couldn't look."""
+    return _scanner("gitleaks", "security.secrets", check_secrets, repo, rubric)
+
+
+def scan_vulnerabilities(repo: Repo, rubric: Rubric) -> Assessment | NotAssessed | None:
+    """Vulnerable dependencies, or why osv-scanner couldn't look. None without any packages."""
+    return _scanner(
+        "osv-scanner", "security.vulnerable_dependencies", check_vulnerabilities, repo, rubric
+    )
+
+
+def _scanner(
+    tool: str, criterion: str, check: Check, repo: Repo, rubric: Rubric
+) -> Assessment | NotAssessed | None:
+    try:
+        program = tools.locate(tools.load_tools()[tool])
+    except tools.ToolMissingError as error:
+        return NotAssessed(criterion, str(error), f"Connect to the internet, or install {tool}")
+    try:
+        return check(repo, rubric, program)
+    except ScannerError as error:
+        return NotAssessed(criterion, f"{tool} failed: {error}")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return NotAssessed(criterion, f"{tool} gave output Appraise couldn't read")
+
+
+def check_secrets(repo: Repo, rubric: Rubric, gitleaks: Path) -> Assessment:
     """Secrets in the current files, and secrets left only in git history."""
     criterion = "security.secrets"
     findings = []
     seen = set()
-    for leak in _gitleaks(repo, "dir"):
+    for leak in _gitleaks(repo, gitleaks, "dir"):
         path = _relative(repo.root, leak["File"])
         if path not in repo.paths:
             continue  # ignored or vendored, so never committed
@@ -90,7 +85,7 @@ def check_secrets(repo: Repo, rubric: Rubric) -> Assessment:
     # History is read only for a whole repository: in a subfolder, gitleaks would read every
     # folder's history, with paths that don't match this folder's.
     whole = repo.is_git and (repo.root / ".git").exists()
-    for leak in _gitleaks(repo, "git") if whole else []:
+    for leak in _gitleaks(repo, gitleaks, "git") if whole else []:
         path = _relative(repo.root, leak["File"])
         if (key := _identity(path, leak)) not in seen:
             seen.add(key)
@@ -104,11 +99,11 @@ def check_secrets(repo: Repo, rubric: Rubric) -> Assessment:
     return Assessment(criterion, "measured", summary, tuple(findings))
 
 
-def check_vulnerabilities(repo: Repo, rubric: Rubric) -> Assessment | None:
+def check_vulnerabilities(repo: Repo, rubric: Rubric, osv_scanner: Path) -> Assessment | None:
     """Dependencies with known vulnerabilities, from lockfiles and manifests."""
     criterion = "security.vulnerable_dependencies"
-    scanned = _run(
-        ["osv-scanner", "scan", "source", "-r", "--format", "json", "."],
+    scanned = run(
+        [str(osv_scanner), "scan", "source", "-r", "--format", "json", "."],
         repo.root,
         ok=(0, 1, NOTHING_TO_SCAN),
     )
@@ -133,9 +128,9 @@ def check_vulnerabilities(repo: Repo, rubric: Rubric) -> Assessment | None:
     return Assessment(criterion, "measured", summary, tuple(findings))
 
 
-def _gitleaks(repo: Repo, mode: str) -> list[dict[str, Any]]:
-    args = ["gitleaks", mode, ".", "--report-format", "json", "--report-path", "-"]
-    output = _run([*args, "--redact", "--exit-code", "0", "--no-banner"], repo.root, ok=(0,))
+def _gitleaks(repo: Repo, gitleaks: Path, mode: str) -> list[dict[str, Any]]:
+    args = [str(gitleaks), mode, ".", "--report-format", "json", "--report-path", "-"]
+    output = run([*args, "--redact", "--exit-code", "0", "--no-banner"], repo.root, ok=(0,))
     leaks: list[dict[str, Any]] = json.loads(output.stdout) or []
     return leaks
 
@@ -145,7 +140,7 @@ def _identity(path: str, leak: dict[str, Any]) -> tuple[str, str, float | None]:
     return path, leak["Description"], leak.get("Entropy")
 
 
-def _run(args: Sequence[str], root: Path, ok: tuple[int, ...]) -> subprocess.CompletedProcess[str]:
+def run(args: Sequence[str], root: Path, ok: tuple[int, ...]) -> subprocess.CompletedProcess[str]:
     """Run a scanner, raising ScannerError unless it ends with one of the ``ok`` exit codes."""
     try:
         result = subprocess.run(  # noqa: S603  # fixed scanner commands

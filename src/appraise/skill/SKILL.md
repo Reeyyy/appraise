@@ -5,9 +5,9 @@ description: Score a codebase from 0 to 100 on security, maintainability, reliab
 
 # Appraise
 
-Appraise measures what it can and asks you to judge the rest. You answer fixed
-questions with cited findings; Appraise checks every citation and does all the
-scoring, so the numbers never depend on your opinion of them.
+Appraise measures what it can and asks you to judge only the rest. You answer
+fixed questions with cited findings; Appraise checks every citation and does all
+the scoring, so the numbers never depend on your opinion of them.
 
 ## Steps
 
@@ -45,8 +45,11 @@ scoring, so the numbers never depend on your opinion of them.
 
 - If `appraise` is not installed: `uv tool install git+https://github.com/Reeyyy/appraise`.
 - If a note says a criterion was not assessed, pass its reason and fix on to the
-  user. Without gitleaks or osv-scanner, for example, Security is only partly
-  assessed. In `appraise --json` each such criterion has a `reason`.
+  user. Offline, for example, the scanners can't be downloaded on first use and
+  Security is only partly assessed. In `appraise --json` each such criterion has
+  a `reason`.
+- `appraise --run-tests` also runs the repository's tests to time them. It runs
+  the repository's code, so only add it when the user asks or agrees.
 - `appraise --json` holds everything the scan prints, including
   `repository.description` and `quick_wins` (the top fixes and the overall
   score once they are fixed), if you need to quote or compare numbers.

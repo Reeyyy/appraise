@@ -12,7 +12,7 @@ Appraise scores a codebase from 0 to 100 on six dimensions. The design, includin
 
 The package in `src/appraise/` follows the pipeline measure → judge → score → report:
 
-- **Measure:** `inventory.py` (which files count), `profile.py` (language, framework, profile), `history.py` (git), `practices.py` (tests, CI, docs, lockfiles), `metrics.py` (complexity, length, duplication, hotspots), `scanners.py` (gitleaks, osv-scanner), `modernity.py` (endoflife.date). `scan.py` runs them all.
+- **Measure:** `inventory.py` (which files count), `profile.py` (language, framework, profile), `history.py` (git), `practices.py` (tests, CI, docs, lockfiles), `metrics.py` (complexity, length, duplication, hotspots), `scanners.py` (gitleaks, osv-scanner), `code_scan.py` (opengrep), `modernity.py` (endoflife.date), `freshness.py` (deps.dev), `structure.py` (import cycles, dead code), `habits.py` (swallowed errors, tests without assertions), `type_coverage.py`, `conventions.py` (linters and their enforcement), `test_run.py` (`--run-tests`). `parsing.py` reads the code once for the checks that look inside it, and `tools.py` downloads the pinned scanners in `tools.toml`. `scan.py` registers every check with the criteria it assesses and runs them side by side.
 - **Judge:** `judge.py` holds the questions for the agent and validates its answers.
 - **Score:** `scoring.py`, pure functions over `model.py`'s findings. `rubric.toml` says what is scored and how much it counts; `rubric.py` loads and validates it. Changing a weight, band or cap means bumping its `version`.
 - **Report:** `report.py` builds the JSON report, the one contract every output reads, defined by `report.schema.json`. `terminal.py` renders it for people; `--json` prints it for agents and scripts. `cli.py` is the `appraise` command.
@@ -52,7 +52,8 @@ Run `uv run ruff format` to fix formatting. CI runs the same script on Linux, Wi
 - **Deterministic wherever possible.** Measurement and scoring are pure and repeatable. AI judgement is used only where measurement cannot see, and every judgement must cite a file and line.
 - **The scoring package does no I/O.** It takes measurements and judgements in and returns scores. This keeps it fully testable and lets quick wins rescore cheaply.
 - **Never print secret values.** Report the file, line and kind of secret only.
-- **Call proven tools instead of reimplementing them** (gitleaks, osv-scanner, lizard).
+- **Call proven tools instead of reimplementing them** (gitleaks, osv-scanner, opengrep, lizard). Pin each in `tools.toml` with the SHA-256 digest of every download.
+- **A measured criterion must be precise.** It replaces the agent's judgement, so count only what a check can tell for certain, and check new checks by hand on real repositories for false positives.
 
 ## Conventions
 

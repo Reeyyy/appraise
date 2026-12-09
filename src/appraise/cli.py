@@ -13,10 +13,9 @@ from importlib.resources import files
 from pathlib import Path
 
 from appraise import judge, terminal
-from appraise.profile import detect
 from appraise.report import QUICK_WINS, build_report
 from appraise.rubric import Rubric, load_rubric
-from appraise.scan import open_repo, scan
+from appraise.scan import Progress, open_repo, scan
 from appraise.scoring import score
 from appraise.terminal import Report
 
@@ -43,13 +42,20 @@ def build_parser(rubric: Rubric) -> argparse.ArgumentParser:
         "See `appraise scan --help` for its options.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {version(DISTRIBUTION)}")
+    parser.set_defaults(profile=None, limit=QUICK_WINS, run_tests=False)
     commands = parser.add_subparsers(dest="command", metavar="COMMAND")
 
-    def command(name: str, summary: str) -> argparse.ArgumentParser:
+    def command(name: str, summary: str, *, scans: bool = True) -> argparse.ArgumentParser:
         sub = commands.add_parser(name, help=summary, description=f"{summary.capitalize()}.")
         sub.add_argument(
             "--profile", choices=list(rubric.profiles), help="override the detected profile"
         )
+        if scans:
+            sub.add_argument(
+                "--run-tests",
+                action="store_true",
+                help="run the repository's own tests to time them (runs its code)",
+            )
         return sub
 
     scan_command = command("scan", "score one or more repositories (the default command)")
@@ -69,6 +75,9 @@ def build_parser(rubric: Rubric) -> argparse.ArgumentParser:
         description="Score every git repository in a folder and its subfolders, side by side.",
     )
     every.add_argument("path", nargs="?", type=_folder, default=Path(), metavar="PATH", help=HERE)
+    every.add_argument(
+        "--run-tests", action="store_true", help="run each repository's own tests to time them"
+    )
     details = command("details", "show every criterion and finding in one dimension")
     details.add_argument("dimension", help="a dimension, such as security or ai-readiness")
     details.add_argument("path", nargs="?", type=_folder, default=Path(), metavar="PATH", help=HERE)
@@ -77,7 +86,7 @@ def build_parser(rubric: Rubric) -> argparse.ArgumentParser:
     wins.add_argument(
         "--limit", type=_positive, default=10, metavar="N", help="how many to list (default 10)"
     )
-    questions = command("questions", "print the questions for an agent to answer")
+    questions = command("questions", "print the questions for an agent to answer", scans=False)
     questions.add_argument(
         "path", nargs="?", type=_folder, default=Path(), metavar="PATH", help=HERE
     )
@@ -113,14 +122,29 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _scan(args: argparse.Namespace, rubric: Rubric, style: terminal.Style) -> int:
-    reports = [_report(path, rubric, args.profile) for path in args.paths]
     if args.json:
+        reports = [_report(path, rubric, args) for path in args.paths]
         print(json.dumps(reports[0] if len(reports) == 1 else reports, indent=2))
-    elif len(reports) == 1:
-        print(terminal.overview(reports[0], _elapsed(args), style))
+    elif len(args.paths) == 1:
+        progress = _progress(rubric, style)
+        reports = [_report(args.paths[0], rubric, args, progress)]
+        print(terminal.overview(reports[0], _elapsed(args), style, opened=bool(progress)))
     else:
-        print(terminal.table(reports, _elapsed(args), style))
+        reports = _table(args, args.paths, rubric, style)
     return _below(args.fail_under, reports)
+
+
+def _table(
+    args: argparse.Namespace, paths: Sequence[Path], rubric: Rubric, style: terminal.Style
+) -> list[Report]:
+    """Score several repositories and print them side by side, with progress if it's wanted."""
+    progress = None
+    if _interactive():
+        names = [path.resolve().name for path in paths]
+        progress = terminal.TableProgress(names, rubric, style, _write)
+    reports = [_report(path, rubric, args, progress) for path in paths]
+    print(terminal.table(reports, _elapsed(args), style, opened=bool(progress)))
+    return reports
 
 
 def _below(floor: int | None, reports: Sequence[Report]) -> int:
@@ -145,8 +169,7 @@ def _all(args: argparse.Namespace, rubric: Rubric, style: terminal.Style) -> int
     if not repos:
         print(f"appraise: no git repositories in {args.path.resolve()}", file=sys.stderr)
         return 2
-    reports = [_report(repo, rubric, None) for repo in repos]
-    print(terminal.table(reports, _elapsed(args), style))
+    _table(args, repos, rubric, style)
     return 0
 
 
@@ -177,26 +200,30 @@ def _details(args: argparse.Namespace, rubric: Rubric, style: terminal.Style) ->
         names = ", ".join(d.id.replace("_", "-") for d in matches or rubric.dimensions)
         print(f"appraise: choose one dimension: {names}", file=sys.stderr)
         return 2
-    report = _report(args.path, rubric, args.profile)
-    print(terminal.details(report, matches[0].id, _elapsed(args), style))
+    progress = _progress(rubric, style)
+    report = _report(args.path, rubric, args, progress)
+    print(terminal.details(report, matches[0].id, _elapsed(args), style, opened=bool(progress)))
     return 0
 
 
 def _quick_wins(args: argparse.Namespace, rubric: Rubric, style: terminal.Style) -> int:
-    report = _report(args.path, rubric, args.profile, wins=args.limit)
-    print(terminal.quick_wins(report, _elapsed(args), style))
+    progress = _progress(rubric, style)
+    report = _report(args.path, rubric, args, progress)
+    print(terminal.quick_wins(report, _elapsed(args), style, opened=bool(progress)))
     return 0
 
 
 def _questions(args: argparse.Namespace, rubric: Rubric, _style: terminal.Style) -> int:
-    repo, history = open_repo(args.path)
+    repo, _ = open_repo(args.path)
     try:
         judge.prepare(repo)
     except ValueError as error:
         print(f"appraise: {error}", file=sys.stderr)
         return 2
-    profile = args.profile or detect(repo).profile
-    print(judge.render_questions(repo, rubric, profile, history.head if history else None))
+    evidence = scan(args.path, rubric, args.profile)  # only what isn't measured is asked
+    measured = {a.criterion for a in evidence.assessments if a.source == "measured"}
+    summary = evidence.summary
+    print(judge.render_questions(repo, rubric, summary.profile, summary.commit, measured))
     return 0
 
 
@@ -211,11 +238,27 @@ def _install_skill(_args: argparse.Namespace, _rubric: Rubric, _style: terminal.
     return 0
 
 
-def _report(path: Path, rubric: Rubric, profile: str | None, wins: int = QUICK_WINS) -> Report:
+def _report(
+    path: Path, rubric: Rubric, args: argparse.Namespace, progress: Progress | None = None
+) -> Report:
     """Scan and score a repository, as the JSON report every output renders."""
-    evidence = scan(path, rubric, profile)
+    evidence = scan(path, rubric, args.profile, progress, run_tests=args.run_tests)
     scores = score(rubric, evidence.summary.profile, evidence.assessments, evidence.not_assessed)
-    return build_report(evidence, scores, rubric, wins)
+    return build_report(evidence, scores, rubric, args.limit)
+
+
+def _progress(rubric: Rubric, style: terminal.Style) -> terminal.ScanProgress | None:
+    """Progress lines for one repository, shown only to a person at a terminal."""
+    return terminal.ScanProgress(rubric, style, _write) if _interactive() else None
+
+
+def _interactive() -> bool:
+    return sys.stdout.isatty()
+
+
+def _write(text: str) -> None:
+    sys.stdout.write(text)
+    sys.stdout.flush()
 
 
 def _elapsed(args: argparse.Namespace) -> float:

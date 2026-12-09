@@ -4,7 +4,7 @@
 # Weights are provisional until calibrated against real repositories.
 # Changing any weight, band, cap or penalty changes scores: bump the version.
 
-version = 3
+version = 4
 
 # Colour bands, by the lowest score each one covers. The verdict for an overall
 # score in the band can name the weakest dimension as {weakest}.
@@ -349,3 +349,9 @@ secret_in_history = { points = 25, severity = "high" }
 runtime_end_of_life = { points = 100, severity = "high", cap = "runtime_end_of_life" }
 runtime_minimum_end_of_life = { points = 30, severity = "medium" }
 runtime_end_of_life_soon = { points = 30, severity = "medium" }
+import_cycle = { points = 15, severity = "medium" }
+dead_code = { points = 5, severity = "low" }
+swallowed_error = { points = 10, severity = "medium" }
+bare_except = { points = 5, severity = "low" }
+no_linter = { points = 50, severity = "high" }
+lint_not_enforced = { points = 30, severity = "medium" }
